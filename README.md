@@ -9,6 +9,16 @@ PowerMusic is an Android music player (Java/Kotlin, Media3/ExoPlayer) built arou
 - **minSdk:** 24 · **targetSdk:** 36 · **compileSdk:** 36
 - **Languages:** Arabic (full RTL) and English (LTR), switchable in-app with no mixed-language lines
 
+## Screenshots
+
+Real screenshots from the developer's phone — Disco VU theme with backlit needle meters, TP/RMS/BASS safety lamps, and the OUTPUT intensity row (digital power %, system volume, SPL [EST], acoustic intensity, pressure, session energy):
+
+<p align="center">
+  <img src="docs/screenshots/disco-vu-output.jpg" width="270" alt="Disco VU meters with safety lamps and OUTPUT row">
+  <img src="docs/screenshots/output-intensity.jpg" width="270" alt="OUTPUT intensity at 60% system volume">
+  <img src="docs/screenshots/compressor-panel.jpg" width="270" alt="Compressor panel with backlight">
+</p>
+
 ## Scientific measurement
 
 One measurement source, taken after all processing and limiting, feeds every meter, lamp, and theme:
