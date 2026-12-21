@@ -1,0 +1,1147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/neon_wave_v2_stage"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <!-- 1. HEADER V2: Brand + Utility Strip + Tall Cyber & Disco Mode Cards -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.powermusic.ui.views.Neon3dEmblemView
+                    android:id="@+id/nwv2_emblem_3d"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="8dp"
+                    android:contentDescription="@string/cd_emblem_3d" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/nwv2_header_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:text="NeonWave"
+                        android:textColor="#FF35E0FF"
+                        android:textSize="25sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:singleLine="true"
+                        android:text="ALL-FORMAT 4K CYBER DECK"
+                        android:textColor="#FF9AA4B2"
+                        android:textSize="9sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:overScrollMode="never"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/nwv2_btn_pro_analysis"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:contentDescription="@string/cd_pro_analysis"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_waveform_badge"
+                        app:tint="#FF35E0FF" />
+
+                    <ImageButton
+                        android:id="@+id/nwv2_btn_neurobass_lab"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:contentDescription="@string/cd_neurobass_lab"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_auto_awesome"
+                        app:tint="#FF00E5C0" />
+
+                    <ImageButton
+                        android:id="@+id/nwv2_btn_youtube"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:contentDescription="@string/cd_youtube_music"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_youtube"
+                        app:tint="#FFFF4FD8" />
+
+                    <ImageButton
+                        android:id="@+id/nwv2_btn_drive"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:contentDescription="@string/cd_drive_mode"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_car_drive"
+                        app:tint="#FF8FB8FF" />
+
+                    <ImageButton
+                        android:id="@+id/nwv2_btn_pick_files"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:contentDescription="@string/cd_pick_files"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_folder_add"
+                        app:tint="#FF35E0FF" />
+
+                    <ImageButton
+                        android:id="@+id/nwv2_btn_rescan"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:contentDescription="@string/cd_rescan_library"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_refresh"
+                        app:tint="#FF9AA4B2" />
+
+                    <ImageButton
+                        android:id="@+id/nwv2_btn_audio_lab"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:contentDescription="@string/btn_audio_lab_insights"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_insights"
+                        app:tint="#FF4CFF8A" />
+
+                    <ImageButton
+                        android:id="@+id/nwv2_btn_display_stems"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:contentDescription="@string/btn_display_gestures_studio"
+                        android:padding="7dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_tune_sliders"
+                        app:tint="#FFFFB02E" />
+                </LinearLayout>
+            </HorizontalScrollView>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/nwv2_btn_cyber"
+            android:layout_width="64dp"
+            android:layout_height="68dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_nwv2_glass_card"
+            android:clickable="true"
+            android:contentDescription="@string/cd_ui_style_button"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_ui_style"
+                app:tint="#FF35E0FF" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:singleLine="true"
+                android:text="@string/nwv2_cyber"
+                android:textColor="#FFFFFFFF"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/nwv2_btn_disco_mode"
+            android:layout_width="68dp"
+            android:layout_height="68dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_nwv2_glass_card_pink"
+            android:clickable="true"
+            android:contentDescription="@string/cd_disco_mode_quick"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <ImageView
+                android:id="@+id/nwv2_icon_disco"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_disco_ball"
+                app:tint="#FFFF4FD8" />
+
+            <TextView
+                android:id="@+id/nwv2_text_disco"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center"
+                android:lineSpacingExtra="-2dp"
+                android:text="@string/nwv2_disco_mode"
+                android:textColor="#FFFFFFFF"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 2. NOW PLAYING V2 GLASS DECK -->
+    <LinearLayout
+        android:id="@+id/nwv2_now_playing_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_nwv2_glass_card"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/nwv2_now_playing"
+                android:textColor="#FFFFFFFF"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/nwv2_btn_ab_loop"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_nwv2_chip_dim"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="@string/badge_ab_loop"
+                android:textColor="#FF9AA4B2"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/nwv2_btn_favorite"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_favorite"
+                android:padding="4dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_heart_outline"
+                app:tint="#FFFF4FD8" />
+
+            <ImageButton
+                android:id="@+id/nwv2_btn_more"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_more_options"
+                android:padding="4dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_more_horiz"
+                app:tint="#FF9AA4B2" />
+        </LinearLayout>
+
+        <!-- Framed 110dp Neon Art + Track Info + Chips -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="110dp"
+                android:layout_height="110dp"
+                android:background="@drawable/bg_nwv2_art_frame"
+                android:padding="4dp">
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/nwv2_album_art"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/cd_album_art"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/img_default_album_art"
+                    app:shapeAppearanceOverlay="@style/RoundedAlbumArt16" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/nwv2_track_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="marquee"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:marqueeRepeatLimit="marquee_forever"
+                    android:singleLine="true"
+                    android:text="@string/default_track_title"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/nwv2_track_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/default_track_artist"
+                    android:textColor="#FF8FB8FF"
+                    android:textSize="12.5sp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/nwv2_format_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="5dp"
+                        android:background="@drawable/bg_nwv2_chip_cyan"
+                        android:paddingHorizontal="7dp"
+                        android:paddingVertical="3dp"
+                        android:text="@string/badge_hifi"
+                        android:textColor="#FF35E0FF"
+                        android:textSize="9.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/nwv2_lyrics_chip"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="5dp"
+                        android:background="@drawable/bg_nwv2_chip_pink"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingHorizontal="7dp"
+                        android:paddingVertical="3dp"
+                        android:text="@string/badge_lyrics"
+                        android:textColor="#FFFF4FD8"
+                        android:textSize="9.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/nwv2_wave_mode_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_nwv2_chip_dim"
+                        android:paddingHorizontal="7dp"
+                        android:paddingVertical="3dp"
+                        android:text="WAVE"
+                        android:textColor="#FF9AA4B2"
+                        android:textSize="9.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Reactive Neon Waveform -->
+        <com.powermusic.ui.views.NeonWaveformView
+            android:id="@+id/nwv2_waveform_view"
+            android:layout_width="match_parent"
+            android:layout_height="58dp"
+            android:layout_marginTop="10dp" />
+
+        <!-- SeekBar & Elapsed / Total Time -->
+        <SeekBar
+            android:id="@+id/nwv2_seek_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:maxHeight="5dp"
+            android:minHeight="5dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:progressDrawable="@drawable/seekbar_nwv2_progress"
+            android:splitTrack="false"
+            android:thumb="@drawable/seekbar_nwv2_thumb" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/nwv2_current_time"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/time_zero"
+                android:textColor="#FF9AA4B2"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/nwv2_total_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/time_zero"
+                android:textColor="#FF9AA4B2"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 3. DETACHED TRANSPORT BAR WITH 74dp GRADIENT PLAY ORB -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/nwv2_btn_shuffle"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_nwv2_chip_dim"
+            android:contentDescription="@string/cd_shuffle"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_shuffle"
+            app:tint="#FF9AA4B2" />
+
+        <ImageButton
+            android:id="@+id/nwv2_btn_prev"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="14dp"
+            android:background="@drawable/bg_nwv2_chip_dim"
+            android:contentDescription="@string/cd_previous"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_previous"
+            app:tint="#FFFFFFFF" />
+
+        <ImageButton
+            android:id="@+id/nwv2_btn_play_pause"
+            android:layout_width="74dp"
+            android:layout_height="74dp"
+            android:background="@drawable/bg_nwv2_play_orb"
+            android:contentDescription="@string/cd_play_pause"
+            android:padding="20dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play"
+            app:tint="#FFFFFFFF" />
+
+        <ImageButton
+            android:id="@+id/nwv2_btn_next"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="14dp"
+            android:background="@drawable/bg_nwv2_chip_dim"
+            android:contentDescription="@string/cd_next"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_next"
+            app:tint="#FFFFFFFF" />
+
+        <ImageButton
+            android:id="@+id/nwv2_btn_repeat"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_nwv2_chip_dim"
+            android:contentDescription="@string/cd_repeat"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_repeat"
+            app:tint="#FF9AA4B2" />
+    </LinearLayout>
+
+    <!-- 4. STUDIO 4-VU METERS HEADER -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_nwv2_glass_card"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.14"
+            android:text="@string/nwv2_vu_meters_title"
+            android:textColor="#FFE0F7FF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/nwv2_vu_session_info"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="monospace"
+            android:text="NEONWAVE • LIVE SESSION • 44.1kHz / 24bit"
+            android:textColor="#FF93A8C8"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- ROW 1: VU METER L + VU METER R -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <!-- VU METER L -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nwv2_vu_card"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/nwv2_vu_l"
+                android:textColor="#FFFDE68A"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/nwv2_vu_l_sub"
+                android:textColor="#FFD8B86A"
+                android:textSize="8.5sp"
+                android:textStyle="bold" />
+
+            <com.powermusic.ui.views.NeonWaveV2VuMeterView
+                android:id="@+id/nwv2_vu_l"
+                android:layout_width="match_parent"
+                android:layout_height="126dp"
+                android:layout_marginTop="5dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_gain_l"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_bass"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_clarity"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- VU METER R -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nwv2_vu_card"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/nwv2_vu_r"
+                android:textColor="#FFFDE68A"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/nwv2_vu_r_sub"
+                android:textColor="#FFD8B86A"
+                android:textSize="8.5sp"
+                android:textStyle="bold" />
+
+            <com.powermusic.ui.views.NeonWaveV2VuMeterView
+                android:id="@+id/nwv2_vu_r"
+                android:layout_width="match_parent"
+                android:layout_height="126dp"
+                android:layout_marginTop="5dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_pan"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_width"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_loud"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- ROW 2: VU MASTER + VU BASS -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <!-- VU MASTER -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nwv2_vu_card"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/nwv2_vu_master"
+                android:textColor="#FFFDE68A"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/nwv2_vu_master_sub"
+                android:textColor="#FFD8B86A"
+                android:textSize="8.5sp"
+                android:textStyle="bold" />
+
+            <com.powermusic.ui.views.NeonWaveV2VuMeterView
+                android:id="@+id/nwv2_vu_master"
+                android:layout_width="match_parent"
+                android:layout_height="126dp"
+                android:layout_marginTop="5dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_master_vol"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_master_limiter"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_master_comp"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- VU BASS -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nwv2_vu_card"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/nwv2_vu_bass"
+                android:textColor="#FFFFB685"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/nwv2_vu_bass_sub"
+                android:textColor="#FFE08B5A"
+                android:textSize="8.5sp"
+                android:textStyle="bold" />
+
+            <com.powermusic.ui.views.NeonWaveV2VuMeterView
+                android:id="@+id/nwv2_vu_bass"
+                android:layout_width="match_parent"
+                android:layout_height="126dp"
+                android:layout_marginTop="5dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_bass_sub"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_bass_punch"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+
+                <com.powermusic.ui.views.RotaryKnobView
+                    android:id="@+id/nwv2_knob_bass_drive"
+                    android:layout_width="0dp"
+                    android:layout_height="58dp"
+                    android:layout_weight="1" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 5. SPECTRUM RTA & DSP COMMAND STRIP -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_nwv2_glass_card"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:singleLine="true"
+                android:text="@string/nwv2_spectrum_controls"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/nwv2_btn_bpm_studio"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_nwv2_chip_dim"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="3dp"
+                android:text="-- BPM"
+                android:textColor="#FF9AA4B2"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/nwv2_badge_dsp_live"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_nwv2_pill_green"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="@string/nwv2_dsp_live"
+                android:textColor="#FF4CFF8A"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="62dp"
+            android:layout_marginTop="8dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <com.powermusic.ui.views.NeonWaveV2SpectrumBarsView
+                android:id="@+id/nwv2_spectrum_bars"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1" />
+
+            <com.powermusic.ui.views.NeonWaveV2WaveView
+                android:id="@+id/nwv2_dsp_wave"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <com.powermusic.ui.views.NeonWaveV2BassWarnBarView
+            android:id="@+id/nwv2_bass_warn_spectrum"
+            android:layout_width="match_parent"
+            android:layout_height="30dp"
+            android:layout_marginTop="8dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/nwv2_btn_snap_ab"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_nwv2_chip_cyan"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:singleLine="true"
+                android:text="SNAP A"
+                android:textColor="#FF35E0FF"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/nwv2_btn_quick_mode"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_nwv2_chip_dim"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:singleLine="true"
+                android:text="@string/nwv2_quick_clean"
+                android:textColor="#FFFFFFFF"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/nwv2_btn_stage_3d"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_nwv2_chip_pink"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:singleLine="true"
+                android:text="@string/nwv2_stage_3d"
+                android:textColor="#FFFF4FD8"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 6. TWIN SMART AUDIO (GREEN ACTIVE TRIM + 5-BAND + BASS BAR) & EQ PRESETS (BASS LED STRIP + WARN + 10-BAND) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <!-- Smart Audio Card -->
+        <LinearLayout
+            android:id="@+id/nwv2_smart_audio_card"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="0.92"
+            android:background="@drawable/bg_nwv2_glass_card_green"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_auto_awesome"
+                    app:tint="#FF9B6BFF" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:singleLine="true"
+                    android:text="@string/nwv2_smart_audio"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/nwv2_btn_comp_ratio"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_nwv2_chip_cyan"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="5dp"
+                    android:paddingVertical="2dp">
+
+                    <TextView
+                        android:id="@+id/nwv2_text_comp_ratio"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="2.4:1"
+                        android:textColor="#FF35E0FF"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/nwv2_smart_active_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
+
+                <View
+                    android:id="@+id/nwv2_smart_active_dot"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:background="@drawable/bg_nwv2_led_dot" />
+
+                <TextView
+                    android:id="@+id/nwv2_smart_active_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:text="@string/nwv2_active"
+                    android:textColor="#FF4CFF8A"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <com.powermusic.ui.views.NeonWaveV2FiveBandEqView
+                android:id="@+id/nwv2_five_band_eq"
+                android:layout_width="match_parent"
+                android:layout_height="136dp"
+                android:layout_marginTop="4dp" />
+
+            <com.powermusic.ui.views.NeonWaveV2BassWarnBarView
+                android:id="@+id/nwv2_bass_warn_smart"
+                android:layout_width="match_parent"
+                android:layout_height="30dp"
+                android:layout_marginTop="8dp" />
+        </LinearLayout>
+
+        <!-- EQ Presets & 10-Band + Bass LED Warning Strip Card -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1.08"
+            android:background="@drawable/bg_nwv2_glass_card"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:singleLine="true"
+                    android:text="@string/nwv2_eq_presets_10band"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/nwv2_btn_preset_cycle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_nwv2_chip_cyan"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:maxWidth="84dp"
+                    android:paddingHorizontal="7dp"
+                    android:singleLine="true"
+                    android:text="Custom ▾"
+                    android:textColor="#FF35E0FF"
+                    android:textSize="8.5sp"
+                    android:textStyle="bold" />
+
+                <ImageButton
+                    android:id="@+id/nwv2_btn_jump_up_next"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/section_up_next"
+                    android:padding="2dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_chevron_down"
+                    app:tint="#FF35E0FF" />
+            </LinearLayout>
+
+            <com.powermusic.ui.views.NeonWaveV2BassWarnBarView
+                android:id="@+id/nwv2_bass_led_strip"
+                android:layout_width="match_parent"
+                android:layout_height="26dp"
+                android:layout_marginTop="6dp" />
+
+            <com.powermusic.ui.views.NeonEqualizerView
+                android:id="@+id/nwv2_equalizer_view"
+                android:layout_width="match_parent"
+                android:layout_height="136dp"
+                android:layout_marginTop="4dp" />
+
+            <com.powermusic.ui.views.NeonWaveV2BassWarnBarView
+                android:id="@+id/nwv2_bass_warn_eq"
+                android:layout_width="match_parent"
+                android:layout_height="28dp"
+                android:layout_marginTop="4dp" />
+
+            <com.powermusic.ui.views.NeonWaveV2WaveView
+                android:id="@+id/nwv2_layers_wave"
+                android:layout_width="match_parent"
+                android:layout_height="20dp"
+                android:layout_marginTop="4dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 7. SPEAKER METRICS • REAL-TIME MONITOR -->
+    <com.powermusic.ui.views.SpeakerMetricsView
+        android:id="@+id/nwv2_speaker_metrics_view"
+        android:layout_width="match_parent"
+        android:layout_height="206dp"
+        android:layout_marginTop="12dp" />
+</LinearLayout>

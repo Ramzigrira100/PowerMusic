@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="shared_cards" path="shared_cards/" />
+    <cache-path name="shared_reels" path="shared_reels/" />
+    <cache-path name="shared_neurobass" path="shared_neurobass/" />
+</paths>

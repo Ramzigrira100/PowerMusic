@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Cyan -> Purple -> Pink 3-stop neon frame -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#FF35E0FF"
+                android:centerColor="#FF9B6BFF"
+                android:endColor="#FFFF4FD8"
+                android:type="linear" />
+            <corners android:radius="22dp" />
+        </shape>
+    </item>
+    <!-- Deep cosmic cosmic indigo -> obsidian core -->
+    <item
+        android:bottom="1.8dp"
+        android:left="1.8dp"
+        android:right="1.8dp"
+        android:top="1.8dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#FF1A1040"
+                android:endColor="#FF05060B"
+                android:type="linear" />
+            <corners android:radius="20dp" />
+        </shape>
+    </item>
+</layer-list>

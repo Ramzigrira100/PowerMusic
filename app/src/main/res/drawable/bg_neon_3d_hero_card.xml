@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Layer 0: Cyan-Purple-Pink 3D glass glow border -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:startColor="#CC35E0FF"
+                android:centerColor="#CC9B6BFF"
+                android:endColor="#CCFF4FD8"
+                android:type="linear" />
+            <corners android:radius="26dp" />
+        </shape>
+    </item>
+    <!-- Layer 1: Vertical Panel2 (#28303C) to Panel (#1B222C) glass body -->
+    <item
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#FF28303C"
+                android:centerColor="#FF212934"
+                android:endColor="#FF1B222C"
+                android:type="linear" />
+            <corners android:radius="24.8dp" />
+        </shape>
+    </item>
+    <!-- Layer 2: Top bevel highlight (white 25% -> 4%) -->
+    <item
+        android:bottom="1.2dp"
+        android:left="1.2dp"
+        android:right="1.2dp"
+        android:top="1.2dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#40FFFFFF"
+                android:centerColor="#0AFFFFFF"
+                android:endColor="#00000000"
+                android:type="linear" />
+            <corners android:radius="24.8dp" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Layer 0: Beveled Cyan-Purple glass rim -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#66FFFFFF"
+                android:centerColor="#5535E0FF"
+                android:endColor="#449B6BFF"
+                android:type="linear" />
+            <corners android:radius="20dp" />
+        </shape>
+    </item>
+    <!-- Layer 1: Vertical Panel2 (#28303C) to Panel (#1B222C) glass body -->
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#FF28303C"
+                android:centerColor="#FF212934"
+                android:endColor="#FF1B222C"
+                android:type="linear" />
+            <corners android:radius="19dp" />
+        </shape>
+    </item>
+    <!-- Layer 2: Subtle bevel highlight -->
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#30FFFFFF"
+                android:centerColor="#08FFFFFF"
+                android:endColor="#00000000"
+                android:type="linear" />
+            <corners android:radius="19dp" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloud backup: settings + user playlists only. YouTube history, library
+     URIs/lyrics/resume positions and listening stats never go to the cloud;
+     they are included only in direct device-to-device transfer.
+     Hearing dose and widget state are excluded everywhere.
+     File names must match the SharedPreferences names in code exactly. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="neon_wave_audio_fx.xml"/>
+        <include domain="sharedpref" path="neon_wave_playlists.xml"/>
+        <include domain="sharedpref" path="neon_wave_ui_style_prefs.xml"/>
+        <include domain="sharedpref" path="neon_wave_optimizer.xml"/>
+        <include domain="sharedpref" path="pro_studio_rack_prefs.xml"/>
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="neon_wave_audio_fx.xml"/>
+        <include domain="sharedpref" path="neon_wave_playlists.xml"/>
+        <include domain="sharedpref" path="neon_wave_ui_style_prefs.xml"/>
+        <include domain="sharedpref" path="neon_wave_optimizer.xml"/>
+        <include domain="sharedpref" path="pro_studio_rack_prefs.xml"/>
+        <include domain="sharedpref" path="neon_wave_library.xml"/>
+        <include domain="sharedpref" path="neon_wave_listening_stats.xml"/>
+        <include domain="sharedpref" path="neon_wave_youtube.xml"/>
+    </device-transfer>
+</data-extraction-rules>

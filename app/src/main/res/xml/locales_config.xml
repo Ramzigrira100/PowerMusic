@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-app language picker (Android 13+ system settings + AppCompat backport).
+     Must list every locale the app ships translations for; LanguageHelper
+     switches between these tags via AppCompatDelegate.setApplicationLocales. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="ar" />
+</locale-config>

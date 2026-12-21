@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android 12 backup rules. Only settings + user playlists are backed up.
+     Listening history/stats, YouTube queue, library URIs/lyrics/resume positions,
+     hearing dose and widget state deliberately stay on the device.
+     File names must match the SharedPreferences names in code exactly. -->
+<full-backup-content>
+    <include domain="sharedpref" path="neon_wave_audio_fx.xml"/>
+    <include domain="sharedpref" path="neon_wave_playlists.xml"/>
+    <include domain="sharedpref" path="neon_wave_ui_style_prefs.xml"/>
+    <include domain="sharedpref" path="neon_wave_optimizer.xml"/>
+    <include domain="sharedpref" path="pro_studio_rack_prefs.xml"/>
+</full-backup-content>
