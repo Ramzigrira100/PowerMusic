@@ -637,7 +637,9 @@ public class NeonWaveformView extends View {
         // skin/mode (no bass-dependent display amplification).
         float bassAmpScale = 1.0f;
 
-        if (themeSkin == UiStyleMode.DARK_MINIMAL) {
+        if (themeSkin == UiStyleMode.POWER_3D && visualMode == VisualMode.SPECTRUM_WAVE) {
+            drawHeadphoneWave(canvas);
+        } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             drawPrecisionHairlineWave(canvas, padX, usableW, slotW, bassAmpScale);
         } else if (visualMode == VisualMode.MIRROR_PULSE) {
             float centerY = heightPx * 0.5f;
@@ -883,6 +885,144 @@ public class NeonWaveformView extends View {
         } else {
             lastAnimFrameMs = 0L;
         }
+    }
+
+
+    /**
+     * NeonWave Cyber 3D Glass (01): glowing wave between two headphone
+     * cushions. Every amplitude comes from the real FFT tap
+     * (displayBars / liveEnergy / liveBass); silence decays to a flat
+     * dotted line with dim cushion rims -- no idle oscillator.
+     */
+    private void drawHeadphoneWave(Canvas canvas) {
+        float w = widthPx, h = heightPx;
+        float centerY = h * 0.52f;
+        float cushionW = Math.max(26f, w * 0.085f);
+        float cushionH = h * 0.94f;
+        float leftCx = cushionW * 0.62f;
+        float rightCx = w - cushionW * 0.62f;
+        float waveLeft = leftCx + cushionW * 0.42f;
+        float waveRight = rightCx - cushionW * 0.42f;
+        float waveW = Math.max(1f, waveRight - waveLeft);
+        float energy = Math.max(0f, Math.min(1f, liveEnergy));
+        float bass = Math.max(0f, Math.min(1f, liveBass));
+
+        // Deep blue-violet backdrop glow, intensity from real energy.
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setShader(new android.graphics.RadialGradient(w * 0.5f, centerY, w * 0.55f,
+                new int[]{withAlpha(0xFF2A1B5E, 90 + Math.round(energy * 90f)),
+                        withAlpha(0xFF0B1030, 40), 0x00000000},
+                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawRect(0f, 0f, w, h, bg);
+
+        // Layered translucent wave ribbons driven by FFT band envelope.
+        int steps = 72;
+        int[] layerColors = {0xFFFF4FD8, 0xFFB388FF, 0xFFFFFFFF, 0xFF35E0FF};
+        float[] layerScale = {1.0f, 0.78f, 0.55f, 0.38f};
+        float[] layerAlpha = {0.34f, 0.40f, 0.55f, 0.85f};
+        for (int layer = 0; layer < 4; layer++) {
+            waveFillPath.reset();
+            wavePath1.reset();
+            for (int i = 0; i <= steps; i++) {
+                float t = (float) i / steps;
+                float x = waveLeft + t * waveW;
+                int bi = Math.min(BAR_COUNT - 1, Math.round(t * (BAR_COUNT - 1)));
+                float band = displayBars[bi];
+                float taper = (float) Math.sin(t * Math.PI);
+                float amp = h * 0.34f * layerScale[layer]
+                        * (0.15f + 0.85f * band) * (0.25f + 0.75f * taper)
+                        * (0.35f + 0.65f * Math.max(energy, band));
+                float shape = 0.55f + 0.45f * (float) Math.sin(
+                        t * Math.PI * (2.2f + layer * 0.7f) + phase * (0.9f + layer * 0.25f));
+                // Cyan layer mirrors below the dotted centre line, as in
+                // the reference; pink/violet/white hills rise above it.
+                float y = layer == 3 ? centerY + amp * shape : centerY - amp * shape;
+                if (i == 0) { waveFillPath.moveTo(x, centerY); waveFillPath.lineTo(x, y); wavePath1.moveTo(x, y); }
+                else { waveFillPath.lineTo(x, y); wavePath1.lineTo(x, y); }
+            }
+            waveFillPath.lineTo(waveRight, centerY);
+            waveFillPath.close();
+            Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(withAlpha(layerColors[layer],
+                    Math.round(255f * layerAlpha[layer] * (0.35f + 0.65f * Math.max(energy, 0.12f)))));
+            canvas.drawPath(waveFillPath, fill);
+            Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeCap(Paint.Cap.ROUND);
+            line.setStrokeWidth(layer == 3 ? 3.2f : 2.0f);
+            line.setColor(withAlpha(layerColors[layer],
+                    Math.round(255f * Math.min(1f, layerAlpha[layer] + 0.35f))));
+            if (layer == 3) {
+                line.setShadowLayer(12f + energy * 18f, 0f, 0f, withAlpha(0xFF35E0FF, 200));
+            }
+            canvas.drawPath(wavePath1, line);
+        }
+
+        // Dotted centre line, dot size from local band level.
+        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        dot.setColor(withAlpha(0xFFBFEFFF, 90 + Math.round(energy * 140f)));
+        int dots = 64;
+        for (int i = 0; i <= dots; i++) {
+            float t = (float) i / dots;
+            int bi = Math.min(BAR_COUNT - 1, Math.round(t * (BAR_COUNT - 1)));
+            float r = 1.1f + displayBars[bi] * 2.6f;
+            canvas.drawCircle(waveLeft + t * waveW, centerY, r, dot);
+        }
+
+        // Floating glossy orbs, brightness from real energy.
+        float[][] orbs = {{0.22f, 0.24f, 7f}, {0.38f, 0.78f, 10f}, {0.58f, 0.20f, 6f},
+                {0.72f, 0.74f, 12f}, {0.86f, 0.30f, 8f}};
+        for (float[] o : orbs) {
+            float ox = w * o[0], oy = h * o[1] + (float) Math.sin(phase * 0.7f + o[0] * 9f) * 3f * energy;
+            float orad = o[2] * (0.8f + bass * 0.45f);
+            Paint orb = new Paint(Paint.ANTI_ALIAS_FLAG);
+            orb.setShader(new android.graphics.RadialGradient(
+                    ox - orad * 0.35f, oy - orad * 0.35f, orad * 1.15f,
+                    new int[]{withAlpha(0xFFD9B8FF, 200), withAlpha(0xFF4A2A8E, 190),
+                            withAlpha(0xFF12082E, 220)},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(ox, oy, orad, orb);
+        }
+
+        // Cushions + inner light sources (glow from real level).
+        drawCushion(canvas, leftCx, centerY, cushionW, cushionH, true, energy, bass);
+        drawCushion(canvas, rightCx, centerY, cushionW, cushionH, false, energy, bass);
+    }
+
+    private void drawCushion(Canvas canvas, float cx, float centerY, float cw, float ch,
+                             boolean left, float energy, float bass) {
+        RectF body = new RectF(cx - cw * 0.5f, centerY - ch * 0.5f,
+                cx + cw * 0.5f, centerY + ch * 0.5f);
+        Paint cushion = new Paint(Paint.ANTI_ALIAS_FLAG);
+        cushion.setShader(new LinearGradient(body.left, 0f, body.right, 0f,
+                left ? new int[]{0xFF05070D, 0xFF1A2030, 0xFF39445C, 0xFF141A28}
+                     : new int[]{0xFF141A28, 0xFF39445C, 0xFF1A2030, 0xFF05070D},
+                new float[]{0f, 0.45f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(body, cw * 0.48f, ch * 0.42f, cushion);
+        // Inner rim light facing the wave.
+        float rimX = left ? body.right - cw * 0.10f : body.left + cw * 0.10f;
+        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rim.setStyle(Paint.Style.STROKE);
+        rim.setStrokeCap(Paint.Cap.ROUND);
+        rim.setStrokeWidth(Math.max(2.5f, cw * 0.09f));
+        rim.setColor(withAlpha(0xFF7DE9FF, 70 + Math.round(energy * 170f)));
+        rim.setShadowLayer(14f + energy * 26f + bass * 10f, 0f, 0f,
+                withAlpha(0xFF35B6FF, 220));
+        RectF rimRect = new RectF(rimX - cw * 0.30f, centerY - ch * 0.40f,
+                rimX + cw * 0.30f, centerY + ch * 0.40f);
+        canvas.drawArc(rimRect, left ? -72f : 108f, 144f, false, rim);
+        // Bright core where the wave leaves the cushion.
+        Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
+        core.setShader(new android.graphics.RadialGradient(rimX, centerY, cw * 0.55f,
+                new int[]{withAlpha(0xFFFFFFFF, 120 + Math.round(energy * 135f)),
+                        withAlpha(0xFF66D9FF, 90 + Math.round(energy * 120f)), 0x00000000},
+                new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(rimX, centerY, cw * 0.55f, core);
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (Math.max(0, Math.min(255, alpha)) << 24) | (color & 0x00FFFFFF);
     }
 
     /** DARK_MINIMAL — crisp 4K hairline mirror stems. */
