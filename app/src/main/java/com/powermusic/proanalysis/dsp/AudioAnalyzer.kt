@@ -76,6 +76,11 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
 
     companion object {
         private const val PUBLISH_INTERVAL_MS = 16L // ~60 fps unified render/telemetry tick
+        // No UI collectors: publish a light snapshot at 1 Hz (scalar fields
+        // only, previous spectrogram/spectrum lists reused by reference)
+        // instead of copying + boxing thousands of floats at 60 fps.
+        private const val LIGHT_PUBLISH_INTERVAL_MS = 1000L
+        private const val LIGHT_WORKER_SLEEP_MS = 50L // still drain the PCM ring promptly
         private const val CLIP_HOLD_MS = 200L       // 200 ms CLIP hold
         private const val SPL_WINDOW_SEC = 0.05f    // 50 ms sub-block / SPL window; momentary = 8 blocks = 400 ms
         // Float PCM may exceed 0 dBFS; preserve up to +12 dBFS like the tap path
@@ -884,8 +889,20 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
                     refreshBluetoothCodecState()
                 }
 
-                val shouldPublish = needsImmediateUiSync
-                        || ((now - lastPublishMs) >= PUBLISH_INTERVAL_MS && (playing || hasCollectors))
+                // Heavy (spectrogram-copying) snapshots only when a UI
+                // collector exists; otherwise a light 1 Hz update while
+                // playing keeps dose/track state fresh at a fraction of
+                // the allocation cost. Immediate syncs are likewise
+                // throttled to 1 Hz without collectors (pause still
+                // publishes at once via the idle branch below).
+                val publishIntervalMs = if (hasCollectors) {
+                    PUBLISH_INTERVAL_MS
+                } else {
+                    LIGHT_PUBLISH_INTERVAL_MS
+                }
+                val shouldPublish = (needsImmediateUiSync &&
+                        (hasCollectors || !playing || (now - lastPublishMs) >= LIGHT_PUBLISH_INTERVAL_MS))
+                        || ((now - lastPublishMs) >= publishIntervalMs && (playing || hasCollectors))
                         || (!playing && !publishedIdleClean)
 
                 if (shouldPublish) {
@@ -893,13 +910,13 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
                     updateThermalAndExcursion60fps(now)
                     needsImmediateUiSync = false
                     lastPublishMs = now
-                    publishUiSnapshot(now)
+                    publishUiSnapshot(now, heavy = hasCollectors)
                     publishedIdleClean = !playing && !unread
                 }
 
                 val sleepMs = when {
-                    playing -> PUBLISH_INTERVAL_MS
                     hasCollectors -> PUBLISH_INTERVAL_MS
+                    playing -> LIGHT_WORKER_SLEEP_MS
                     else -> 350L
                 }
                 delay(sleepMs)
@@ -1207,7 +1224,9 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
 
         if (signalFresh) {
             if (lastSessionTickMs > 0L) {
-                val delta = (now - lastSessionTickMs).coerceIn(0L, 250L)
+                // Cap covers the 1 Hz light-publish cadence (no collectors)
+                // so session time is not undercounted between snapshots.
+                val delta = (now - lastSessionTickMs).coerceIn(0L, 1250L)
                 sessionActiveMs += delta
             }
             lastSessionTickMs = now
@@ -1719,8 +1738,12 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
     private fun estimateSplDb(rmsDbfs: Float, volRatio: Float): Float {
         // EST UNCAL with ONE declared reference for every route (same as
         // SpeakerMetricsView): 105 dB SPL at 0 dBFS RMS, max volume.
-        // splEst = 105 + rmsDbfs + 20*log10(volumeRatio). Not a measurement.
-        val volDb = (20.0 * log10(max(1e-4f, volRatio).toDouble())).toFloat()
+        // Not a measurement. 6.2.21: volume term is the system's real
+        // route attenuation dB (getStreamVolumeDb, API 28+), not
+        // 20*log10(index/max): the index fraction is not an amplitude
+        // ratio and made Bluetooth SPL/dose drop illogically. The linear
+        // form remains only as the pre-API-28 estimate fallback.
+        val volDb = readStreamVolumeDb() ?: (20.0 * log10(max(1e-4f, volRatio).toDouble())).toFloat()
         // User calibration offset (6.2.14, options slider, default 0): the
         // same value the OUTPUT lamp adds, so SPL, intensity and this dose
         // never disagree. 0 keeps the declared EST reference unchanged.
@@ -1730,6 +1753,34 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
             0f
         }.let { if (it.isFinite()) it.coerceIn(-30f, 30f) else 0f }
         return (SPL_REF_DB_AT_FULL_SCALE + rmsDbfs + volDb + calibDb).coerceIn(0f, 125f)
+    }
+
+    /** Real STREAM_MUSIC attenuation dB on the active route, or null. */
+    private fun readStreamVolumeDb(): Float? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        val am = audioManager ?: return null
+        return try {
+            val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (cur <= 0) return null
+            var deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            for (d in am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                when (d.type) {
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    AudioDeviceInfo.TYPE_BLE_HEADSET,
+                    AudioDeviceInfo.TYPE_BLE_SPEAKER -> {
+                        deviceType = d.type
+                        break
+                    }
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    AudioDeviceInfo.TYPE_USB_HEADSET -> deviceType = d.type
+                }
+            }
+            val db = am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, cur, deviceType)
+            if (db.isFinite() && db <= 0.5f && db >= -80f) db else null
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun readStreamVolumeRatio(): Float {
@@ -1989,17 +2040,31 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
         return (tubeThd + limThd).coerceIn(0f, 12f)
     }
 
-    private fun publishUiSnapshot(now: Long) {
+    /**
+     * @param heavy true when a UI collector exists: copy spectrogram /
+     * spectrum / goniometer data into fresh lists. When false (light 1 Hz
+     * update with no consumers) the previous state's lists are reused by
+     * reference — no array copies and no Float boxing at all. A collector
+     * arriving later forces an immediate heavy publish via
+     * [needsImmediateUiSync] in [addCollector].
+     */
+    private fun publishUiSnapshot(now: Long, heavy: Boolean) {
         val signalFresh = isPlayingFlag && (now - lastSignalActiveMs) < 1000L
         val hpConnected = isHeadphoneOutputConnected()
         val volRatio = readStreamVolumeRatio()
+        val prev = _uiState.value
 
         if (!signalFresh) {
             val melColsCopy: List<Float>
             val melRowsPopCopy: Int
-            synchronized(unifiedFftLock) {
-                melRowsPopCopy = melSpectrogramRowsPopulated
-                melColsCopy = melSpectrogramBuffer.copyOf(melRowsPopCopy * MEL_BANDS).toList()
+            if (heavy) {
+                synchronized(unifiedFftLock) {
+                    melRowsPopCopy = melSpectrogramRowsPopulated
+                    melColsCopy = melSpectrogramBuffer.copyOf(melRowsPopCopy * MEL_BANDS).toList()
+                }
+            } else {
+                melColsCopy = prev.melSpectrogramRows
+                melRowsPopCopy = prev.melSpectrogramRowCount
             }
             _uiState.value = ProAnalysisUiState(
                 isPlaying = isPlayingFlag,
@@ -2011,7 +2076,11 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
                     (trackPositionMs.toFloat() / trackDurationMs).coerceIn(0f, 1f)
                 } else 0f,
                 trackClipCount = trackClipCount,
-                loudnessHistory = loudnessHistRing.copyOf(loudnessHistCount).toList(),
+                loudnessHistory = if (heavy) {
+                    loudnessHistRing.copyOf(loudnessHistCount).toList()
+                } else {
+                    prev.loudnessHistory
+                },
                 inputSampleRateHz = if (activeTrackId != null) inputSampleRateHz else null,
                 inputBitDepth = if (activeTrackId != null) inputBitDepth else null,
                 outputSampleRateHz = readSystemOutputSampleRate(),
@@ -2113,13 +2182,19 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
             else -> MeterHealthState.OK
         }
 
-        // Flatten goniometer ring oldest -> newest
-        val gonioOut = ArrayList<Float>(gonioFilled * 2)
-        val gStart = if (gonioFilled < GONIO_POINTS) 0 else gonioWriteIdx
-        for (i in 0 until gonioFilled) {
-            val idx = (gStart + i) % GONIO_POINTS
-            gonioOut.add(gonioRing[idx * 2])
-            gonioOut.add(gonioRing[idx * 2 + 1])
+        // Flatten goniometer ring oldest -> newest (heavy publish only;
+        // light publish reuses the previous list, zero boxing)
+        val gonioOut: List<Float> = if (heavy) {
+            val out = ArrayList<Float>(gonioFilled * 2)
+            val gStart = if (gonioFilled < GONIO_POINTS) 0 else gonioWriteIdx
+            for (i in 0 until gonioFilled) {
+                val idx = (gStart + i) % GONIO_POINTS
+                out.add(gonioRing[idx * 2])
+                out.add(gonioRing[idx * 2 + 1])
+            }
+            out
+        } else {
+            prev.goniometerPoints
         }
 
         val progress = if (trackDurationMs > 0L) {
@@ -2148,13 +2223,25 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
         val binRKhzSnap: Float?
 
         synchronized(unifiedFftLock) {
-            specBarsList = currentBars.toList()
-            specPeakList = peakHoldBars.toList()
-            specRowsCount = spectrogramRowsPopulated
-            specRowsList = spectrogramBuffer.copyOf(specRowsCount * SPECTRUM_BANDS).toList()
-            melBandsList = currentMelBands.toList()
-            melRowsCount = melSpectrogramRowsPopulated
-            melRowsList = melSpectrogramBuffer.copyOf(melRowsCount * MEL_BANDS).toList()
+            if (heavy) {
+                specBarsList = currentBars.toList()
+                specPeakList = peakHoldBars.toList()
+                specRowsCount = spectrogramRowsPopulated
+                specRowsList = spectrogramBuffer.copyOf(specRowsCount * SPECTRUM_BANDS).toList()
+                melBandsList = currentMelBands.toList()
+                melRowsCount = melSpectrogramRowsPopulated
+                melRowsList = melSpectrogramBuffer.copyOf(melRowsCount * MEL_BANDS).toList()
+            } else {
+                // Light publish: reuse previous lists by reference; only
+                // the scalar snapshots below are refreshed.
+                specBarsList = prev.spectrumBars
+                specPeakList = prev.spectrumPeakHold
+                specRowsCount = prev.spectrogramRowCount
+                specRowsList = prev.spectrogramRows
+                melBandsList = prev.melBands
+                melRowsCount = prev.melSpectrogramRowCount
+                melRowsList = prev.melSpectrogramRows
+            }
             bassDbSnap = lastBassDb
             bassNormSnap = lastBassNorm
             bpmSnap = detectedBpm
@@ -2191,7 +2278,11 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
             truePeakDbTp = tpDb,
             truePeakHoldDbTp = if (truePeakHoldDbTp > -90f) truePeakHoldDbTp else null,
             trackClipCount = trackClipCount,
-            loudnessHistory = loudnessHistRing.copyOf(loudnessHistCount).toList(),
+            loudnessHistory = if (heavy) {
+                loudnessHistRing.copyOf(loudnessHistCount).toList()
+            } else {
+                prev.loudnessHistory
+            },
             loudnessHealth = loudnessHealth,
             drScore = dr,
             crestFactorDb = lastCrestDb,

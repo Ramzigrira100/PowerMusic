@@ -33,6 +33,8 @@ public class RotaryKnobView extends View {
     private OnKnobChangedListener listener;
     private float density = 1f;
     private float lastTouchY = 0f;
+    private float dragAccumPx = 0f;
+    private int activePointerId = -1;
     private boolean isDragging = false;
     private boolean steelHardwareStyle = false;
     private boolean neonWaveStyle = false;
@@ -148,9 +150,19 @@ public class RotaryKnobView extends View {
     }
 
     public void setPercent(int percent) {
-        this.percent = Math.max(0, Math.min(100, percent));
+        // 6.2.21: never let periodic engine/telemetry sync overwrite the
+        // value under the user's finger. System volume is quantized to
+        // stream steps (e.g. 60% -> drag to 63% still reads 60%), so sync
+        // snapped the knob back and it looked frozen. Internal drag writes
+        // the field directly; external sync resumes after release.
+        if (isDragging) return;
+        int clamped = Math.max(0, Math.min(100, percent));
+        if (clamped == this.percent) return;
+        this.percent = clamped;
         invalidate();
     }
+
+    public boolean isDragging() { return isDragging; }
 
     public int getPercent() {
         return percent;
@@ -360,13 +372,19 @@ public class RotaryKnobView extends View {
                 getParent().requestDisallowInterceptTouchEvent(true);
             }
             isDragging = true;
+            activePointerId = event.getPointerId(0);
+            dragAccumPx = 0f;
             lastTouchY = event.getY();
             invalidate();
             return true;
         } else if (action == MotionEvent.ACTION_MOVE) {
-            float dy = lastTouchY - event.getY();
-            lastTouchY = event.getY();
-            int delta = Math.round(dy / (1.8f * density));
+            int idx = event.findPointerIndex(activePointerId);
+            if (idx < 0) return true;
+            float dy = lastTouchY - event.getY(idx);
+            lastTouchY = event.getY(idx);
+            dragAccumPx += dy;
+            int delta = Math.round(dragAccumPx / (1.8f * density));
+            if (delta != 0) dragAccumPx -= delta * 1.8f * density;
             if (delta != 0) {
                 int next = Math.max(0, Math.min(100, percent + delta));
                 if (next != percent) {
@@ -383,9 +401,27 @@ public class RotaryKnobView extends View {
                 getParent().requestDisallowInterceptTouchEvent(false);
             }
             isDragging = false;
+            activePointerId = -1;
+            dragAccumPx = 0f;
+            invalidate();
+            return true;
+        } else if (action == MotionEvent.ACTION_POINTER_UP
+                && event.getPointerId(event.getActionIndex()) == activePointerId) {
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+            isDragging = false;
+            activePointerId = -1;
+            dragAccumPx = 0f;
             invalidate();
             return true;
         }
         return super.onTouchEvent(event);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        isDragging = false;
+        activePointerId = -1;
+        dragAccumPx = 0f;
+        super.onDetachedFromWindow();
     }
 }

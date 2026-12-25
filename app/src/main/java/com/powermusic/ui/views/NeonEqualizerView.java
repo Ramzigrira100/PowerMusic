@@ -169,7 +169,9 @@ public class NeonEqualizerView extends View {
     public void setBandsDb(float[] newGains) {
         if (newGains == null) return;
         int len = Math.min(BAND_COUNT, newGains.length);
-        System.arraycopy(newGains, 0, gainsDb, 0, len);
+        for (int i = 0; i < len; i++) {
+            if (i != activeTouchBand) gainsDb[i] = newGains[i]; // 6.2.21 drag guard
+        }
         invalidate();
     }
 
@@ -238,6 +240,12 @@ public class NeonEqualizerView extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        activeTouchBand = -1;
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int w = getWidth();
@@ -254,11 +262,9 @@ public class NeonEqualizerView extends View {
         float thumbRadius = 7.2f * density;
         float haloRadius = 12.8f * density;
 
-        boolean steelHardware = (themeSkin == UiStyleMode.INDUSTRIAL_STEEL);
-
         // 0 dB center horizontal reference line
         float zeroY = topPad + trackHeight * 0.5f;
-        centerLinePaint.setColor(steelHardware ? 0x667B848E : 0x38FFFFFF);
+        centerLinePaint.setColor(0x38FFFFFF);
         canvas.drawLine(padX, zeroY, w - padX, zeroY, centerLinePaint);
 
         // Live combined DSP biquad Frequency Response Curve behind sliders
@@ -280,10 +286,7 @@ public class NeonEqualizerView extends View {
                     curvePath.lineTo(x, y);
                 }
             }
-            if (steelHardware) {
-                curveGlowPaint.setColor(eqEnabled ? 0x2AF59E0B : 0x186B7280);
-                curveStrokePaint.setColor(eqEnabled ? 0xCCF59E0B : 0x666B7280);
-            } else if (eqEnabled) {
+            if (eqEnabled) {
                 curveGlowPaint.setColor((colorLow & 0x00FFFFFF) | 0x35000000);
                 curveStrokePaint.setColor((colorLow & 0x00FFFFFF) | 0xCC000000);
             } else {
@@ -292,66 +295,6 @@ public class NeonEqualizerView extends View {
             }
             canvas.drawPath(curvePath, curveGlowPaint);
             canvas.drawPath(curvePath, curveStrokePaint);
-        }
-
-        if (steelHardware) {
-            activeFillPaint.setShader(null);
-            for (int i = 0; i < BAND_COUNT; i++) {
-                float cx = padX + i * colWidth + colWidth * 0.5f;
-                float norm = (gainsDb[i] - AudioFxEngine.MIN_GAIN_DB)
-                        / (AudioFxEngine.MAX_GAIN_DB - AudioFxEngine.MIN_GAIN_DB);
-                norm = Math.max(0f, Math.min(1f, norm));
-                float thumbY = bottomTrackY - norm * trackHeight;
-
-                String dbText = getDbReadout(i, gainsDb[i]);
-                dbPaint.setColor(activeTouchBand == i ? 0xFFFDE68A : (eqEnabled ? 0xFFE5C158 : 0xFF94A3B8));
-                canvas.drawText(dbText, cx, 14.5f * density, dbPaint);
-
-                // Horizontal hardware scale tick marks beside slot
-                trackBgPaint.setColor(0x5594A3B8);
-                for (int t = 0; t <= 6; t++) {
-                    float ty = topPad + (trackHeight * t / 6f);
-                    canvas.drawRect(cx - 7.5f * density, ty - 0.5f * density,
-                            cx + 7.5f * density, ty + 0.5f * density, trackBgPaint);
-                }
-
-                // Dark recessed vertical fader slot
-                float slotW = 4.2f * density;
-                trackBgPaint.setColor(0xFF0A0C0F);
-                tempRect.set(cx - slotW * 0.5f, topPad, cx + slotW * 0.5f, bottomTrackY);
-                canvas.drawRoundRect(tempRect, 1.5f * density, 1.5f * density, trackBgPaint);
-
-                // Subtle amber fill from bottom or center
-                if (eqEnabled) {
-                    activeFillPaint.setColor(0x66D97706);
-                    float yTop = Math.min(zeroY, thumbY);
-                    float yBot = Math.max(zeroY, thumbY);
-                    tempRect.set(cx - slotW * 0.35f, yTop, cx + slotW * 0.35f, yBot);
-                    canvas.drawRect(tempRect, activeFillPaint);
-                }
-
-                // Machined rectangular brushed-brass slider cap
-                float capW = Math.min(16f * density, colWidth * 0.58f);
-                float capH = 7.5f * density;
-                thumbHaloPaint.setColor(0xAA050608);
-                tempRect.set(cx - capW * 0.5f, thumbY - capH * 0.5f + 1.5f * density,
-                        cx + capW * 0.5f, thumbY + capH * 0.5f + 1.5f * density);
-                canvas.drawRoundRect(tempRect, 2f * density, 2f * density, thumbHaloPaint);
-
-                thumbCorePaint.setColor(eqEnabled ? (activeTouchBand == i ? 0xFFFDE68A : 0xFFD9BC8C) : 0xFF6B7280);
-                tempRect.set(cx - capW * 0.5f, thumbY - capH * 0.5f, cx + capW * 0.5f, thumbY + capH * 0.5f);
-                canvas.drawRoundRect(tempRect, 1.8f * density, 1.8f * density, thumbCorePaint);
-
-                trackBgPaint.setColor(0xFF261A0E);
-                canvas.drawRect(cx - capW * 0.45f, thumbY - 0.7f * density,
-                        cx + capW * 0.45f, thumbY + 0.7f * density, trackBgPaint);
-
-                labelPaint.setColor(activeTouchBand == i ? 0xFFFDE68A : 0xFFCBD5E1);
-                canvas.drawText(BAND_LABELS[i], cx, h - 5f * density, labelPaint);
-            }
-            thumbCorePaint.setColor(Color.WHITE);
-            trackBgPaint.setColor(0x33FFFFFF);
-            return;
         }
 
         boolean neon3d = (themeSkin != null && themeSkin.is3dGlassStyle());

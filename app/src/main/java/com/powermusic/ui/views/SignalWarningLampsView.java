@@ -2,7 +2,9 @@ package com.powermusic.ui.views;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.os.Build;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -29,18 +31,22 @@ import java.util.Locale;
  * <ul>
  *   <li>TP: green آمن TP &lt;= -6 dBTP; yellow متوسط -6 &lt; TP &lt;= -1 dBTP;
  *       red خطر TP &gt; -1 dBTP or a real clip event.</li>
- *   <li>RMS: green آمن RMS &lt;= -14 dBFS; yellow متوسط -14 &lt; RMS &lt;= -8 dBFS
- *       (i.e. up to +2.5 VU sustained, 0 VU = -10.5 dBFS RMS); red خطر RMS &gt; -8 dBFS
- *       or a real clip event.</li>
+ *   <li>RMS: green آمن RMS &lt;= -18 dBFS; yellow متوسط -18 &lt; RMS &lt;= -12 dBFS
+ *       (loud sustained programme, 0..+6 VU on the project calibration
+ *       0 VU = -18 dBFS RMS, so -18 dBFS = 0 VU and -12 dBFS = +6 VU);
+ *       red خطر RMS &gt; -12 dBFS sustained (very loud,
+ *       low crest factor, approaching the limiter ceiling) or a real clip.</li>
  * </ul>
  * Third pill = bass type (خفيف green / متوسط yellow / ثقيل red) from the unified
  * tap's long-integrated energy ratios (Bass Type Index 0..1, thresholds
  * 0.34/0.66 with hysteresis + hold in the tap; see SCIENCE_REFERENCE_AR.md).
  * Number/colour consistency (6.2.1): the zone is classified from the exact
  * rounded value printed in the pill, with NO downgrade hysteresis lag (that lag
- * made RMS -15.8 dBFS read "medium" and -10.2 read "danger"). Anti-flicker is
- * instead in the displayed RMS itself: power-domain smoothing tau=300 ms, so
- * the number the user sees and its colour can never contradict each other.
+ * made RMS -15.8 dBFS read "medium" and -10.2 read "danger"). The RMS pill
+ * shows frame.rmsDbfsShort exactly as measured: the tap already integrates it
+ * (power-domain tau=25 ms), so this view applies NO second smoothing stage
+ * (the old extra tau=100/300 ms stage double-smoothed and under-read loud
+ * passages against the VU meters). Colour classifies the printed tenths.
  * TP is already a 1.5 s hold value; a real clip forces red with "CLIP" text.
  * Bass zone likewise derives from the printed BTI hundredths (0.34/0.66).
  * No volume/bass-boost bias: digital levels are pre-volume and are shown as measured.
@@ -48,9 +54,9 @@ import java.util.Locale;
  *
  * <p>Second row (6.2.14) = OUTPUT intensity actually sent to the headset:
  * digital power % = 100 * 10^(RMS_dBFS/10) of full scale (post-DSP/limiter,
- * same printed tau=300 ms RMS as the RMS pill), system volume % read from
+ * same printed rmsDbfsShort as the RMS pill), system volume % read from
  * AudioManager (no new permission), estimated SPL =
- * 105 + RMS_dBFS + 20*log10(volumeRatio) + calibrationOffsetDb
+ * 105 + RMS_dBFS + real route volume attenuation dB + calibrationOffsetDb
  * (single declared reference: 105 dB at 0 dBFS RMS, max volume, EST UNCAL;
  * same equation as the NIOSH dose in AudioAnalyzer), and physical acoustic
  * intensity I = 10^((SPL-120)/10) W/m^2 (0 dB SPL = 1 pW/m^2 by definition),
@@ -64,9 +70,11 @@ import java.util.Locale;
  * signal-active, with dt capped at 250 ms per frame so pauses, hidden
  * views and frame gaps never inflate it; it resets when a new continuous
  * playback session starts (playing false -> true). This is an estimate at the declared reference, never
- * a claimed in-ear measurement. Zones from the printed SPL: green &lt; 75,
- * yellow 75..85, red &gt; 85 dB SPL EST. Silence/mute = idle, no invented
- * numbers.
+ * a claimed in-ear measurement. Zones from the printed SPL (6.2.22, hearing
+ * dose rate, NIOSH 85 dBA/8 h criterion with 3 dB exchange): green &lt; 75,
+ * yellow 75..&lt;85, red &gt;= 85 dB SPL EST sustained. Red means the dose
+ * budget is being spent at or above the 8-hour criterion rate, not instant
+ * injury. Silence/mute = idle, no invented numbers.
  */
 public class SignalWarningLampsView extends View {
     public static final int SKIN_DARK = 0;
@@ -81,8 +89,8 @@ public class SignalWarningLampsView extends View {
 
     public static final float TP_GREEN_MAX_DBTP = -6.0f;
     public static final float TP_YELLOW_MAX_DBTP = -1.0f;
-    public static final float RMS_GREEN_MAX_DBFS = -14.0f;
-    public static final float RMS_YELLOW_MAX_DBFS = -8.0f;
+    public static final float RMS_GREEN_MAX_DBFS = -18.0f;
+    public static final float RMS_YELLOW_MAX_DBFS = -12.0f;
     public static final long DOWNGRADE_HOLD_MS = 400L;
 
     /** Pure threshold classification (no hysteresis); exposed for tests/integrator. */
@@ -108,9 +116,6 @@ public class SignalWarningLampsView extends View {
         int cachedTenths = Integer.MIN_VALUE;
         boolean cachedActive = false;
         String statusOverride = null;
-        double displayPower = 0.0;   // RMS lamp smoothing state (power domain)
-        long displayLastMs = 0L;
-        boolean displayPrimed = false;
         float printedDb = Float.NaN;
     }
 
@@ -143,6 +148,9 @@ public class SignalWarningLampsView extends View {
     private long volumeReadAtMs = 0L;
     private int cachedVolumePct = -1;
     private float cachedVolumeRatio = 0f;
+    /** Real route volume attenuation dB (API 28+ getStreamVolumeDb); NaN = unknown. */
+    private float cachedVolumeDb = Float.NaN;
+    private boolean cachedRouteBluetooth = false;
     private float density = 1f;
     private int skinMode = SKIN_DARK;
     private boolean playing = false;
@@ -253,9 +261,6 @@ public class SignalWarningLampsView extends View {
         ch.cachedActive = false;
         ch.downgradeSinceMs = 0L;
         ch.statusOverride = null;
-        ch.displayPower = 0.0;
-        ch.displayLastMs = 0L;
-        ch.displayPrimed = false;
         ch.printedDb = Float.NaN;
     }
 
@@ -290,9 +295,59 @@ public class SignalWarningLampsView extends View {
                     audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)));
             cachedVolumePct = Math.round(100f * cur / max);
             cachedVolumeRatio = cur / (float) max;
+            // 6.2.21: volume index fraction is NOT an amplitude ratio.
+            // Android volume curves are device/route dependent (log-like),
+            // so 20*log10(cur/max) made the Bluetooth OUTPUT/SPL reading
+            // drop illogically. Use the system's real attenuation in dB
+            // for this stream index on the actual output route instead.
+            cachedVolumeDb = Float.NaN;
+            cachedRouteBluetooth = false;
+            try {
+                int deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+                for (AudioDeviceInfo dev : audioManager.getDevices(
+                        AudioManager.GET_DEVICES_OUTPUTS)) {
+                    int t = dev.getType();
+                    if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || t == AudioDeviceInfo.TYPE_BLE_HEADSET
+                            || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) {
+                        deviceType = t;
+                        cachedRouteBluetooth = true;
+                        break;
+                    }
+                    if (t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                        deviceType = t;
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= 28 && cur > 0) {
+                    float db = audioManager.getStreamVolumeDb(
+                            AudioManager.STREAM_MUSIC, cur, deviceType);
+                    if (Float.isFinite(db) && db <= 0.5f && db >= -80f) {
+                        cachedVolumeDb = db;
+                    }
+                }
+            } catch (Throwable ignored) {
+                cachedVolumeDb = Float.NaN;
+            }
         }
         float rmsDb = right.printedDb;
         if (cachedVolumePct <= 0 || cachedVolumeRatio <= 0f) {
+            if (cachedRouteBluetooth) {
+                // Bluetooth headset gain can be independent of the phone
+                // stream index (absolute volume off): VOL 0% on the phone
+                // does not mean silence. Show the real digital power and
+                // mark headset volume unknown; invent no SPL.
+                double btPowerPct = 100.0 * Math.pow(10.0, rmsDb / 10.0);
+                output.zone = ZONE_SAFE;
+                output.fillNorm = clamp01((rmsDb + 48f) / 48f);
+                output.statusOverride = null;
+                output.valueText = LanguageHelper.isolate(
+                        formatPowerPct(btPowerPct) + " \u2022 BT VOL -- [EST]");
+                output.cachedTenths = Integer.MIN_VALUE;
+                energyLastMs = 0L;
+                return;
+            }
             // Muted system volume: digital signal exists, acoustic output is
             // zero by the volume control; show idle, invent no SPL.
             output.zone = ZONE_IDLE;
@@ -314,11 +369,23 @@ public class SignalWarningLampsView extends View {
             calibDb = Math.max(-30f, Math.min(30f, calibDb));
         }
         double powerPct = 100.0 * Math.pow(10.0, rmsDb / 10.0);
-        double spl = 105.0 + rmsDb + 20.0 * Math.log10(cachedVolumeRatio) + calibDb;
+        // Real attenuation dB when the system provides it; the linear
+        // index-ratio form is only a labelled [EST] fallback (API < 28).
+        double volumeDb = Float.isFinite(cachedVolumeDb)
+                ? cachedVolumeDb
+                : 20.0 * Math.log10(cachedVolumeRatio);
+        double spl = 105.0 + rmsDb + volumeDb + calibDb;
         spl = Math.max(0.0, Math.min(125.0, spl));
         int splTenths = (int) Math.round(spl * 10.0);
         double printedSpl = splTenths / 10.0;
-        output.zone = printedSpl > 85.0 ? ZONE_DANGER
+        // Hearing dose-rate zones (6.2.22): NIOSH criterion 85 dBA for 8 h
+        // with a 3 dB exchange rate, so sustained >=85 spends the daily dose
+        // budget at/above criterion rate = danger lamp; 75..85 is medium
+        // (dose accumulating, >8 h budget); <75 safe. The previous 80/90
+        // split kept full-volume listening at ~85 dB SPL EST merely yellow
+        // while TP/RMS digital-headroom lamps stayed green, understating
+        // the actual hearing exposure. TP/RMS remain digital headroom only.
+        output.zone = printedSpl >= 85.0 ? ZONE_DANGER
                 : printedSpl >= 75.0 ? ZONE_MEDIUM : ZONE_SAFE;
         output.statusOverride = null;
         output.fillNorm = clamp01((float) ((printedSpl - 30.0) / 80.0)); // 30..110 dB
@@ -341,7 +408,7 @@ public class SignalWarningLampsView extends View {
             output.valueText = LanguageHelper.isolate(
                     formatPowerPct(powerPct) + " \u2022 VOL" + cachedVolumePct + "%"
                             + " \u2022 " + String.format(Locale.US, "%.1f", printedSpl)
-                            + "dB \u2022 " + formatIntensity(intensityW)
+                            + "dB SPL \u2022 " + formatIntensity(intensityW)
                             + " \u2022 " + formatPressure(pressurePa)
                             + " \u2022 \u03A3" + formatEnergy(sessionEnergyJPerM2)
                             + (calibDb != 0f ? " [CAL]" : " [EST]"));
@@ -415,7 +482,7 @@ public class SignalWarningLampsView extends View {
 
     /**
      * Legacy API kept for compatibility. bassDb/masterDb are VU-referenced dB
-     * (0 VU = -10.5 dBFS RMS); they are converted to RMS dBFS and classified with the
+     * (0 VU = -18 dBFS RMS); they are converted to RMS dBFS and classified with the
      * RMS thresholds. bassEnergy/energy/bassBoostPct/volumeScale no longer influence
      * the lamps (they were the source of the violent % swings). Prefer
      * {@link #updateTruePeakLevels}.
@@ -431,8 +498,8 @@ public class SignalWarningLampsView extends View {
         boolean active = playing && (bassDb > -47f || masterDb > -47f);
         left.title = getContext().getString(R.string.lamp_bass_vol);
         right.title = getContext().getString(R.string.lamp_vol);
-        float bassRmsDbfs = Float.isFinite(bassDb) ? bassDb - 10.5f : -90f;
-        float masterRmsDbfs = Float.isFinite(masterDb) ? masterDb - 10.5f : -90f;
+        float bassRmsDbfs = Float.isFinite(bassDb) ? bassDb + com.powermusic.audio.AudioSpectrumTapProcessor.VU_REFERENCE_DBFS : -90f;
+        float masterRmsDbfs = Float.isFinite(masterDb) ? masterDb + com.powermusic.audio.AudioSpectrumTapProcessor.VU_REFERENCE_DBFS : -90f;
         updateChannel(left, bassRmsDbfs, false, active, false);
         updateChannel(right, masterRmsDbfs, realClip, active, false);
         if (!externallyDriven60fps && isShown()) invalidate();
@@ -444,26 +511,10 @@ public class SignalWarningLampsView extends View {
             resetChannel(ch);
             return;
         }
-        long now = SystemClock.uptimeMillis();
+        // No second smoothing: rmsDbfsShort arrives already integrated by the
+        // tap (power-domain tau 25 ms; legacy VU-derived RMS is tau 65 ms) and
+        // TP arrives as a hold value. Show and classify the value as measured.
         float displayDb = valueDb;
-        if (!isTruePeak) {
-            // RMS lamp value: power-domain exponential smoothing, tau = 300 ms.
-            // P_disp += (1-exp(-dt/0.300)) * (10^(RMS/10) - P_disp);
-            // displayed RMS = 10*log10(P_disp). The colour classifies THIS
-            // displayed value, so number and lamp always agree.
-            double p = Math.pow(10.0, valueDb / 10.0);
-            if (!ch.displayPrimed) {
-                ch.displayPower = p;
-                ch.displayPrimed = true;
-            } else {
-                double dtSec = Math.max(0.0, Math.min(1.0,
-                        (now - ch.displayLastMs) / 1000.0));
-                double alpha = 1.0 - Math.exp(-dtSec / 0.300);
-                ch.displayPower += (p - ch.displayPower) * alpha;
-            }
-            ch.displayLastMs = now;
-            displayDb = (float) (10.0 * Math.log10(Math.max(1e-12, ch.displayPower)));
-        }
         // Classify the exact rounded value that is printed (tenths), so a
         // boundary value can never print in one zone and light another.
         int tenths = Math.round(displayDb * 10f);

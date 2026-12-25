@@ -515,9 +515,25 @@ public class NeonAudioService extends MediaSessionService {
                                         .add(new SessionCommand(CMD_RESUME_PLAYBACK, Bundle.EMPTY))
                                         .build()
                                 : MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS;
-                        return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                                .setAvailableSessionCommands(sessionCommands)
-                                .build();
+                        MediaSession.ConnectionResult.AcceptedResultBuilder builder =
+                                new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                                        .setAvailableSessionCommands(sessionCommands);
+                        if (!isOwnController && !controller.isTrusted()) {
+                            // 6.2.20: other apps may only play/pause/seek the
+                            // current queue; never inject media items/URIs.
+                            builder.setAvailablePlayerCommands(
+                                    new androidx.media3.common.Player.Commands.Builder()
+                                            .addAll(
+                                                    androidx.media3.common.Player.COMMAND_PLAY_PAUSE,
+                                                    androidx.media3.common.Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                                                    androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT,
+                                                    androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS,
+                                                    androidx.media3.common.Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                                                    androidx.media3.common.Player.COMMAND_GET_TIMELINE,
+                                                    androidx.media3.common.Player.COMMAND_GET_METADATA)
+                                            .build());
+                        }
+                        return builder.build();
                     }
 
                     @NonNull

@@ -16,16 +16,22 @@ import java.util.Locale;
 
 /**
  * Pure Java 11 warm vintage studio Analog VU Gauge with live calibrated VU readout and 4 status lamps
- * (OK, WARN > -2 VU, PEAK > +1.5 VU, CLIP = real digital clip held 200ms). Zero fake oscillations.
- * Readings are VU (0 VU = -10.5 dBFS RMS, see AudioSpectrumTapProcessor.computeVuAvgDb), not dBFS.
- * Needle, numeric readout and lamps all share one time-integrated display value (attack tau 85 ms,
- * decay tau 170 ms) so this theme does not jump with every short RMS window like a peak meter.
+ * (OK = signal present and <= -2 VU, never lit in silence; WARN > -2 VU, PEAK > +1.5 VU,
+ * CLIP = real digital clip held 200ms). Zero fake oscillations.
+ * Readings are VU (0 VU = -18 dBFS RMS, tau 65 ms in the tap), not dBFS. The dial uses the
+ * unified scale (0 VU at norm 58/92 = 0.630, +3 VU at the end stop); the numeric readout is
+ * NOT clipped at the dial end and shows the full -48..+12 VU range. No second smoothing here.
  */
 public class NeonWaveV2VuMeterView extends View {
 
-    private static final String[] SCALE_LABELS = {"20", "10", "7", "5", "3", "1", "0", "1", "2", "3", "5"};
-    private static final float[] SCALE_DB = {-20f, -10f, -7f, -5f, -3f, -1f, 0f, 1f, 2f, 3f, 5f};
-    private static final float[] SCALE_NORM = {0.0f, 0.16f, 0.27f, 0.37f, 0.48f, 0.59f, 0.68f, 0.77f, 0.85f, 0.93f, 1.0f};
+    // Unified VU scale positions (AudioSpectrumTapProcessor.vuDbToScaleNorm):
+    // -20->0, -10->12/92, -7->24/92, -5->35/92, -3->46/92=0.500, -1->54/92,
+    // 0->58/92=0.630, +1->70/92, +2->81/92, +3->1 (end stop; no +5 tick).
+    private static final String[] SCALE_LABELS = {"20", "10", "7", "5", "3", "1", "0", "1", "2", "3"};
+    private static final float[] SCALE_DB = {-20f, -10f, -7f, -5f, -3f, -1f, 0f, 1f, 2f, 3f};
+    private static final float[] SCALE_NORM = {
+            0.0f, 12f / 92f, 24f / 92f, 35f / 92f, 46f / 92f,
+            54f / 92f, 58f / 92f, 70f / 92f, 81f / 92f, 1.0f};
     private static final long CLIP_HOLD_MS = 200L;
 
     private final Paint dialBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -206,13 +212,16 @@ public class NeonWaveV2VuMeterView extends View {
      */
     public void updateTelemetry(float level, boolean clipOrPeak) {
         float clamped = Math.max(0f, Math.min(1f, level));
-        float estDb = clamped <= 0.004f ? -48f : (-20f + clamped * 23f);
+        // level is unified VU travel; recover dB through the inverse scale,
+        // not the old linear -20+23*level (which read 0 VU travel 0.630 as -5.5).
+        float estDb = clamped <= 0.004f ? -48f
+                : com.powermusic.audio.AudioSpectrumTapProcessor.vuScaleNormToDb(clamped);
         updateVuMetrics(estDb, clipOrPeak, playing && clamped > 0.004f);
     }
 
     /**
      * VU update. {@code db} is VU units from AudioSpectrumTapProcessor
-     * (0 VU = -10.5 dBFS RMS), ALREADY integrated there with the standard
+     * (0 VU = -18 dBFS RMS), ALREADY integrated there with the standard
      * tau=65 ms power-domain ballistics (~300 ms to 99%). This view applies no
      * second smoothing, so it reads identically to every other theme.
      * Lamps: WARN VU > -2, PEAK VU > +1.5, CLIP = real clip input only
@@ -234,7 +243,9 @@ public class NeonWaveV2VuMeterView extends View {
             return;
         }
 
-        float clampedDb = Math.max(-48f, Math.min(5.0f, db));
+        // Numeric readout keeps the full VU range; only the needle saturates
+        // at the +3 VU end stop (dbToScaleNorm). Never clip the number at +5.
+        float clampedDb = Math.max(-48f, Math.min(12.0f, db));
         this.targetDb = clampedDb;
         this.targetLevel = dbToScaleNorm(clampedDb);
 
@@ -254,17 +265,9 @@ public class NeonWaveV2VuMeterView extends View {
         updateVuMetrics(db, realHardwareClip, signalActive);
     }
 
+    /** Unified scale travel, identical to every other theme (0 VU -> 0.630). */
     public static float dbToScaleNorm(float db) {
-        if (db <= SCALE_DB[0]) return 0f;
-        int last = SCALE_DB.length - 1;
-        if (db >= SCALE_DB[last]) return 1f;
-        for (int i = 0; i < last; i++) {
-            if (db <= SCALE_DB[i + 1]) {
-                float t = (db - SCALE_DB[i]) / (SCALE_DB[i + 1] - SCALE_DB[i]);
-                return SCALE_NORM[i] + t * (SCALE_NORM[i + 1] - SCALE_NORM[i]);
-            }
-        }
-        return 1f;
+        return com.powermusic.audio.AudioSpectrumTapProcessor.vuDbToScaleNorm(db);
     }
 
     private void rebuildShaders(int w, float dialBottom) {
@@ -320,7 +323,9 @@ public class NeonWaveV2VuMeterView extends View {
         boolean warnLit = activeSignal && liveDb > -2.0f;
         boolean peakLit = activeSignal && liveDb > 1.5f;
         boolean clipLit = now < clipHoldUntilMs;
-        boolean okLit = activeSignal && liveDb <= -2.0f && !clipLit;
+        // OK means "signal present and within limits": it must not light in
+        // silence (liveDb at the -48 floor) just because -48 <= -2.
+        boolean okLit = activeSignal && liveDb > -45f && liveDb <= -2.0f && !clipLit;
 
         float dialBottom = showLamps ? h * 0.62f : h - 1.5f * density;
         if (cachedW != w || cachedH != h || dialBgShader == null) {

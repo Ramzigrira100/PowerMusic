@@ -670,6 +670,12 @@ public class YoutubeMusicDialog {
     }
 
     private void updateTrackMetaAndProgress(long posSec, long durSec, String title, String author) {
+        // clamp bridge values: JS side is not trusted input
+        if (durSec < 0 || durSec > 86400) durSec = 0;
+        if (posSec < 0) posSec = 0;
+        if (durSec > 0 && posSec > durSec) posSec = durSec;
+        if (title != null && title.length() > 200) title = title.substring(0, 200);
+        if (author != null && author.length() > 200) author = author.substring(0, 200);
         currentPosSec = Math.max(0L, posSec);
         if (durSec > 0L) {
             currentDurSec = durSec;

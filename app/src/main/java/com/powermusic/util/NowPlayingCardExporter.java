@@ -44,9 +44,22 @@ public final class NowPlayingCardExporter {
             @NonNull String visualModeName) {
         int w = 900;
         int h = 1200;
-        Bitmap bmp = Bitmap.createBitmap(w * 2, h * 2, Bitmap.Config.ARGB_8888);
+        // 1800x2400 ARGB_8888 is ~17 MB; under memory pressure fall back
+        // to 1x instead of crashing the share flow with OutOfMemoryError.
+        Bitmap bmp;
+        float renderScale = 2f;
+        try {
+            bmp = Bitmap.createBitmap(w * 2, h * 2, Bitmap.Config.ARGB_8888);
+        } catch (OutOfMemoryError oom) {
+            renderScale = 1f;
+            try {
+                bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            } catch (OutOfMemoryError oomAgain) {
+                return null;
+            }
+        }
         Canvas canvas = new Canvas(bmp);
-        canvas.scale(2f, 2f);
+        canvas.scale(renderScale, renderScale);
 
         // Background Gradient matching current NeonPalette
         Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
@@ -160,15 +173,26 @@ public final class NowPlayingCardExporter {
             bmp.recycle();
             return null;
         }
-        File outFile = new File(outDir, "powermusic_now_playing.png");
+        // Unique name per export so a new card never overwrites a file a
+        // previous share target may still be reading; prune only stale
+        // cards (older than 1 h) to bound cache growth.
+        pruneStaleFiles(outDir, ".png");
+        File outFile = new File(outDir,
+                "powermusic_now_playing_" + System.currentTimeMillis() + ".png");
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            bmp.compress(Bitmap.CompressFormat.PNG, 95, fos);
+            if (!bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)) {
+                //noinspection ResultOfMethodCallIgnored
+                outFile.delete();
+                return null;
+            }
             fos.flush();
             return FileProvider.getUriForFile(
                     context,
                     context.getPackageName() + ".fileprovider",
                     outFile);
         } catch (Throwable ignored) {
+            //noinspection ResultOfMethodCallIgnored
+            outFile.delete();
             return null;
         } finally {
             bmp.recycle();
@@ -186,9 +210,15 @@ public final class NowPlayingCardExporter {
             @NonNull ExecutorService executor,
             @Nullable ShareCallback callback) {
         final Context appCtx = context.getApplicationContext();
-        final Bitmap safeArtCopy = (albumArt != null && !albumArt.isRecycled())
-                ? albumArt.copy(Bitmap.Config.ARGB_8888, false)
-                : null;
+        Bitmap artCopy = null;
+        if (albumArt != null && !albumArt.isRecycled()) {
+            try {
+                artCopy = albumArt.copy(Bitmap.Config.ARGB_8888, false);
+            } catch (OutOfMemoryError oom) {
+                artCopy = null; // render with placeholder instead of crashing
+            }
+        }
+        final Bitmap safeArtCopy = artCopy;
         final Handler mainHandler = new Handler(Looper.getMainLooper());
         executor.execute(() -> {
             Uri uri;
@@ -240,6 +270,21 @@ public final class NowPlayingCardExporter {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static void pruneStaleFiles(File dir, String suffix) {
+        try {
+            long staleBeforeMs = System.currentTimeMillis() - 3_600_000L;
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                if (f.isFile() && f.getName().endsWith(suffix)
+                        && f.lastModified() < staleBeforeMs) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static String ellipsize(String s, int max) {

@@ -16,7 +16,7 @@ import androidx.annotation.Nullable;
 
 /**
  * Analog VU needle. Ballistics and calibration live in AudioSpectrumTapProcessor
- * (0 VU = -10.5 dBFS RMS, tau 65 ms); this view only maps VU dB to the printed scale
+ * (0 VU = -18 dBFS RMS, tau 65 ms); this view only maps VU dB to the printed scale
  * angles, with no extra gain, floor, smoothing, or idle oscillation.
  */
 public class AnalogVuMeterView extends View {
@@ -168,7 +168,7 @@ public class AnalogVuMeterView extends View {
         this.targetLevel = Float.isFinite(level) ? Math.max(0f, Math.min(1f, level)) : 0f;
     }
 
-    /** Preferred: VU level in VU units (frame.leftVuDb/rightVuDb, 0 VU = -10.5 dBFS RMS). */
+    /** Preferred: VU level in VU units (frame.leftVuDb/rightVuDb, 0 VU = -18 dBFS RMS). */
     public void updateVuDb(float vuDb) {
         this.vuDbMode = true;
         this.targetVuDb = Float.isFinite(vuDb) ? vuDb : -48f;

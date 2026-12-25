@@ -89,6 +89,15 @@ public class GlassNavBar extends View {
     private int lastSourceW = -1;
     private int lastSourceH = -1;
     private boolean isCapturing = false;
+    // Backdrop capture is event-driven only (scroll / layout / skin / source
+    // change). Playback alone never re-captures periodically: the blurred
+    // strip behind the bar does not change just because audio is playing.
+    private boolean backdropDirty = true;
+    private boolean pendingCaptureScheduled = false;
+    private final Runnable pendingCaptureRunnable = () -> {
+        pendingCaptureScheduled = false;
+        onSourcePreDraw();
+    };
     private boolean preAttached;
     @Nullable private ViewTreeObserver observer;
     private final int[] myLoc = new int[2], srcLoc = new int[2];
@@ -118,8 +127,6 @@ public class GlassNavBar extends View {
     private Shader sheen, shade, borderShader;
     @Nullable private Shader cachedGlowShader;
     private int cachedGlowAccent = 0;
-    @Nullable private Shader steelDockShader, steelBlueCapShader, steelRedCapShader, steelCreamCapShader, steelAmberCapShader;
-    private int steelShaderW = -1, steelShaderH = -1;
 
     public GlassNavBar(Context c) {
         super(c);
@@ -190,6 +197,7 @@ public class GlassNavBar extends View {
         if (this.backdropBase != c) {
             this.backdropBase = c;
             this.lastHash = 0;
+            this.backdropDirty = true;
             invalidate();
         }
     }
@@ -239,6 +247,7 @@ public class GlassNavBar extends View {
     public void setBlurSource(@Nullable View v) {
         blurSource = v;
         lastHash = 0;
+        backdropDirty = true;
         attachPre();
         invalidate();
     }
@@ -346,6 +355,8 @@ public class GlassNavBar extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        removeCallbacks(pendingCaptureRunnable);
+        pendingCaptureScheduled = false;
         detachPre();
         if (pillAnim != null) pillAnim.cancel();
         for (ValueAnimator a : fxA) {
@@ -395,21 +406,17 @@ public class GlassNavBar extends View {
         shade = new LinearGradient(0, h * 0.55f, 0, h, 0x00000000, 0x26000000, Shader.TileMode.CLAMP);
         rebuildBorderShader(w, h);
         lastHash = 0;
+        backdropDirty = true;
     }
 
     private void rebuildBorderShader(int w, int h) {
         if (w <= 0 || h <= 0) return;
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            borderShader = new LinearGradient(0, 0, w, h, 0xFF7B848E, 0xFF4B5563, Shader.TileMode.CLAMP);
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
-            borderShader = new LinearGradient(0, 0, w, h, 0xFFEF4444, 0xFFF97316, Shader.TileMode.CLAMP);
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
-            borderShader = new LinearGradient(0, 0, w, h,
-                    new int[]{0xFF00F0FF, 0xFF8B5CF6, 0xFFFF2EF5}, null, Shader.TileMode.CLAMP);
-        } else if (themeSkin == UiStyleMode.STUDIO_MASTER) {
-            borderShader = new LinearGradient(0, 0, w, h, 0xFFD4AF37, 0xFF64748B, Shader.TileMode.CLAMP);
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            borderShader = new LinearGradient(0, 0, w, h, 0xFFF5D061, 0xFFB48811, Shader.TileMode.CLAMP);
+        if (themeSkin == UiStyleMode.AMBER_EMBER) {
+            borderShader = new LinearGradient(0, 0, w, h, 0xCCFF6A1A, 0x663E4550, Shader.TileMode.CLAMP);
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
+            borderShader = new LinearGradient(0, 0, w, h, 0xCCE62EE6, 0x6652475B, Shader.TileMode.CLAMP);
+        } else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
+            borderShader = new LinearGradient(0, 0, w, h, 0xCCFFB347, 0x666B7482, Shader.TileMode.CLAMP);
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             borderShader = new LinearGradient(0, 0, w, h, 0x88E2E8F0, 0x4494A3B8, Shader.TileMode.CLAMP);
         } else if (themeSkin == UiStyleMode.POWER_3D || themeSkin == UiStyleMode.NEON_WAVE_V2) {
@@ -427,7 +434,7 @@ public class GlassNavBar extends View {
                 || getVisibility() != VISIBLE || !isShown() || getWindowVisibility() != VISIBLE) {
             return;
         }
-        if (themeSkin == UiStyleMode.DARK_MINIMAL || themeSkin == UiStyleMode.INDUSTRIAL_STEEL) return;
+        if (themeSkin == UiStyleMode.DARK_MINIMAL) return;
         if (!liveCaptureEnabled && bd != null) return;
         long now = SystemClock.uptimeMillis();
         int sx = blurSource.getScrollX();
@@ -435,22 +442,38 @@ public class GlassNavBar extends View {
         int sw = blurSource.getWidth();
         int sh = blurSource.getHeight();
         int skinOrd = themeSkin != null ? themeSkin.ordinal() : -1;
-        boolean layoutOrScrollDirty = bd == null
-                || sx != lastScrollX
-                || sy != lastScrollY
+        boolean scrollDirty = sx != lastScrollX || sy != lastScrollY;
+        boolean layoutDirty = bd == null
+                || backdropDirty
                 || sw != lastSourceW
                 || sh != lastSourceH
-                || skinOrd != lastSkinOrdinal
-                || (now - lastInteractionMs) <= 650L;
-        if (!playbackActive && !layoutOrScrollDirty) return;
-        long minInterval = layoutOrScrollDirty ? captureIntervalMs : Math.max(480L, captureIntervalMs * 4L);
-        if (now - lastCapture < minInterval) return;
+                || skinOrd != lastSkinOrdinal;
+        // No periodic capture while playing: without scroll/layout/skin
+        // change the backdrop strip is unchanged, so re-drawing the whole
+        // sibling into a bitmap would be pure waste.
+        if (!scrollDirty && !layoutDirty) return;
+        // Scrolling captures at most every 120 ms; a trailing debounced
+        // capture guarantees the final resting position is sampled even if
+        // scrolling stops inside the throttle window.
+        long minInterval = scrollDirty
+                ? Math.max(120L, captureIntervalMs)
+                : captureIntervalMs;
+        long sinceLast = now - lastCapture;
+        if (lastCapture != 0L && sinceLast < minInterval) {
+            removeCallbacks(pendingCaptureRunnable);
+            pendingCaptureScheduled = true;
+            postDelayed(pendingCaptureRunnable, minInterval - sinceLast);
+            return;
+        }
+        removeCallbacks(pendingCaptureRunnable);
+        pendingCaptureScheduled = false;
         lastCapture = now;
         lastScrollX = sx;
         lastScrollY = sy;
         lastSourceW = sw;
         lastSourceH = sh;
         lastSkinOrdinal = skinOrd;
+        backdropDirty = false;
         if (captureBackdrop()) {
             invalidate();
         }
@@ -479,6 +502,10 @@ public class GlassNavBar extends View {
             float dy = myLoc[1] - srcLoc[1];
             bdCanvas.save();
             bdCanvas.scale((float) w / getWidth(), (float) h / getHeight());
+            // Clip to the bar strip (in bar coordinates, before shifting
+            // into source space) so the sibling only rasterizes the region
+            // actually behind the bar instead of its full bounds.
+            bdCanvas.clipRect(0f, 0f, getWidth(), getHeight());
             bdCanvas.translate(-dx, -dy);
             try {
                 blurSource.draw(bdCanvas);
@@ -563,11 +590,6 @@ public class GlassNavBar extends View {
         float w = getWidth(), h = getHeight();
         if (n == 0 || w <= 0 || h <= 0) return;
 
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            drawIndustrialSteelDock(c, w, h, n);
-            return;
-        }
-
         float r = h / 2f;
         rect.set(0, 0, w, h);
         clip.reset();
@@ -585,163 +607,6 @@ public class GlassNavBar extends View {
         strokeP.setShader(borderShader);
         strokeP.setStrokeWidth(dp(1f));
         c.drawRoundRect(rf, r, r, strokeP);
-        strokeP.setShader(null);
-    }
-
-    private void drawIndustrialSteelDock(Canvas c, float w, float h, int n) {
-        int iw = Math.round(w);
-        int ih = Math.round(h);
-        if (steelDockShader == null || steelShaderW != iw || steelShaderH != ih) {
-            steelShaderW = iw;
-            steelShaderH = ih;
-            steelDockShader = new LinearGradient(0f, 0f, 0f, h,
-                    new int[]{0xFF282D34, 0xFF1A1E24, 0xFF101317},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
-            steelBlueCapShader = new LinearGradient(0f, 0f, 0f, h,
-                    new int[]{0xFF60A5FA, 0xFF2563EB, 0xFF1E3A8A}, null, Shader.TileMode.CLAMP);
-            steelRedCapShader = new LinearGradient(0f, 0f, 0f, h,
-                    new int[]{0xFFF87171, 0xFFDC2626, 0xFF7F1D1D}, null, Shader.TileMode.CLAMP);
-            steelCreamCapShader = new LinearGradient(0f, 0f, 0f, h,
-                    new int[]{0xFFFFFBEB, 0xFFFEF3C7, 0xFFFDE68A}, null, Shader.TileMode.CLAMP);
-            steelAmberCapShader = new LinearGradient(0f, 0f, 0f, h,
-                    new int[]{0xFFFCD34D, 0xFFD97706, 0xFF78350F}, null, Shader.TileMode.CLAMP);
-        }
-
-        // Solid brushed steel dock chassis + 4 corner screws
-        float chassisCorner = dp(9f);
-        rect.set(dp(1f), dp(1f), w - dp(1f), h - dp(1f));
-        fillP.setShader(steelDockShader);
-        c.drawRoundRect(rect, chassisCorner, chassisCorner, fillP);
-        fillP.setShader(null);
-
-        strokeP.setShader(null);
-        strokeP.setColor(0xFF7B848E);
-        strokeP.setStrokeWidth(dp(1.2f));
-        c.drawRoundRect(rect, chassisCorner, chassisCorner, strokeP);
-
-        float sr = dp(2.4f);
-        float sOff = dp(6.5f);
-        float[] sx = {rect.left + sOff, rect.right - sOff, rect.left + sOff, rect.right - sOff};
-        float[] sy = {rect.top + sOff, rect.top + sOff, rect.bottom - sOff, rect.bottom - sOff};
-        for (int s = 0; s < 4; s++) {
-            fillP.setColor(0xFF47505A);
-            c.drawCircle(sx[s], sy[s], sr, fillP);
-            strokeP.setColor(0xFF8A949E);
-            strokeP.setStrokeWidth(dp(0.8f));
-            c.drawCircle(sx[s], sy[s], sr, strokeP);
-        }
-
-        float padX = dp(10f);
-        float availW = Math.max(dp(100f), w - padX * 2f);
-        float slotW = availW / n;
-        float gap = dp(4f);
-        float btnH = h - dp(18f);
-        float btnTop = (h - btnH) * 0.5f;
-        float btnCorner = dp(6f);
-
-        for (int i = 0; i < n; i++) {
-            Item it = items.get(i);
-            float cx = rtl() ? (w - padX - (i + 0.5f) * slotW) : (padX + (i + 0.5f) * slotW);
-            float halfW = (slotW - gap * 2f) * 0.5f;
-            float scale = (pressed == i) ? 0.93f : (selected == i ? 1.03f : 1.0f);
-            boolean active = (selected == i);
-
-            c.save();
-            c.translate(cx, h * 0.5f);
-            c.scale(scale, scale);
-
-            rect2.set(-halfW, -btnH * 0.5f, halfW, btnH * 0.5f);
-
-            if (i == 2) {
-                // Center EQ module: recessed black mixer bay + 2 brushed rotary mini-knobs + 4 vertical amber LEDs + EQ label
-                rf.set(-halfW, -btnH * 0.5f - dp(2f), halfW, btnH * 0.5f - dp(7f));
-                fillP.setColor(0xFF0A0C0F);
-                c.drawRoundRect(rf, dp(6f), dp(6f), fillP);
-                strokeP.setColor(active ? 0xFFFDE68A : 0xFF5A636E);
-                strokeP.setStrokeWidth(dp(active ? 1.4f : 1.0f));
-                c.drawRoundRect(rf, dp(6f), dp(6f), strokeP);
-
-                float kr = Math.min(dp(8.5f), (rf.width() - dp(16f)) * 0.24f);
-                float kY = rf.centerY();
-                float k1X = -halfW * 0.44f;
-                float k2X = halfW * 0.44f;
-                for (int k = 0; k < 2; k++) {
-                    float kx = (k == 0) ? k1X : k2X;
-                    fillP.setColor(0xFF9CA3AF);
-                    c.drawCircle(kx, kY, kr, fillP);
-                    strokeP.setColor(0xFFE2E8F0);
-                    strokeP.setStrokeWidth(dp(1.0f));
-                    c.drawCircle(kx, kY, kr, strokeP);
-                    iconP.setColor(0xFF111827);
-                    iconP.setStrokeWidth(dp(1.6f));
-                    double rad = Math.toRadians(k == 0 ? -45 : 40);
-                    c.drawLine(kx, kY, kx + (float) Math.cos(rad) * kr * 0.78f,
-                            kY + (float) Math.sin(rad) * kr * 0.78f, iconP);
-                }
-
-                // 4 vertical amber LED dots down center
-                float ledStep = rf.height() * 0.19f;
-                for (int d = 0; d < 4; d++) {
-                    float ly = rf.top + dp(5f) + d * ledStep;
-                    fillP.setColor(d == 1 || d == 2 ? 0xFFFDE68A : 0xFFD97706);
-                    c.drawCircle(0f, ly, dp(1.7f), fillP);
-                }
-
-                textP.setTextSize(dp(9.2f));
-                textP.setColor(active ? 0xFFFDE68A : 0xFFCBD5E1);
-                c.drawText(it.label, 0f, btnH * 0.5f + dp(4f), textP);
-            } else {
-                // Dark outer keycap bezel + glowing backlit cap
-                int haloCol;
-                Shader capShader;
-                int textColor = 0xFFFFFFFF;
-                if (i == 0) {
-                    haloCol = 0x553B82F6;
-                    capShader = steelBlueCapShader;
-                } else if (i == 1) {
-                    haloCol = 0x55EF4444;
-                    capShader = steelRedCapShader;
-                } else if (i == 3) {
-                    haloCol = 0x44FDE68A;
-                    capShader = steelCreamCapShader;
-                    textColor = 0xFF1F160E;
-                } else {
-                    haloCol = 0x55F59E0B;
-                    capShader = steelAmberCapShader;
-                }
-
-                // Backlight halo when active or subtle hardware underglow
-                rf.set(rect2.left - dp(2f), rect2.top - dp(2f), rect2.right + dp(2f), rect2.bottom + dp(2f));
-                fillP.setColor(active ? (haloCol | 0x77000000) : haloCol);
-                c.drawRoundRect(rf, btnCorner + dp(2f), btnCorner + dp(2f), fillP);
-
-                // Dark housing frame
-                fillP.setColor(0xFF0A0C0F);
-                c.drawRoundRect(rect2, btnCorner, btnCorner, fillP);
-
-                // Inner backlit keycap
-                float inset = dp(2.0f);
-                rf.set(rect2.left + inset, rect2.top + inset, rect2.right - inset, rect2.bottom - inset);
-                fillP.setShader(capShader);
-                c.drawRoundRect(rf, Math.max(2f, btnCorner - inset), Math.max(2f, btnCorner - inset), fillP);
-                fillP.setShader(null);
-
-                strokeP.setColor(active ? 0xFFFFFFFF : 0x66FFFFFF);
-                strokeP.setStrokeWidth(dp(active ? 1.5f : 0.9f));
-                c.drawRoundRect(rf, Math.max(2f, btnCorner - inset), Math.max(2f, btnCorner - inset), strokeP);
-
-                if (i == 0) {
-                    iconP.setColor(0xFFFFFFFF);
-                    drawIcon(c, ICON_SHUFFLE, dp(20f));
-                } else {
-                    textP.setTextSize(dp(11.5f));
-                    textP.setColor(textColor);
-                    float ty = rf.centerY() - (textP.descent() + textP.ascent()) * 0.5f;
-                    c.drawText(it.label, 0f, ty, textP);
-                }
-            }
-            c.restore();
-        }
         strokeP.setShader(null);
     }
 

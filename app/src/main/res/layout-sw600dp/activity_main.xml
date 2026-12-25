@@ -686,12 +686,13 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ALTERNATE UI STAGES (00 NeonWave V2, 07 Floating Mini, 03 Retro Vinyl, 02 Liquid Glass, 05 Industrial Steel) -->
+            <!-- ALTERNATE UI STAGES (00 NeonWave V2, 04 Amber Ember, 05 Magenta Big-Knob, 06 Magma Tube Rack, 03 Retro Vinyl, 02 Liquid Glass) -->
             <include layout="@layout/layout_stage_neon_wave_v2" />
-            <include layout="@layout/layout_stage_floating_mini" />
+            <include layout="@layout/layout_stage_amber_ember" />
+            <include layout="@layout/layout_stage_magenta_big_knob" />
+            <include layout="@layout/layout_stage_magma_tube_rack" />
             <include layout="@layout/layout_stage_retro_vinyl" />
             <include layout="@layout/layout_stage_liquid_glass" />
-            <include layout="@layout/layout_stage_industrial_steel" />
 
             <com.powermusic.ui.views.SideLedMeterView
                 android:id="@+id/side_led_left"
@@ -1243,7 +1244,6 @@
     android:layout_height="match_parent"
     android:visibility="gone" />
 
-<include layout="@layout/layout_floating_mini_bar" />
 <include layout="@layout/layout_sticky_mini_player" />
 
 
@@ -1261,13 +1261,6 @@
         android:id="@+id/glass_nav_bar"
         android:layout_width="match_parent"
         android:layout_height="64dp" />
-
-    <com.powermusic.ui.views.IndustrialFaderConsoleView
-        android:id="@+id/industrial_fader_console"
-        android:layout_width="match_parent"
-        android:layout_height="84dp"
-        android:layout_marginTop="6dp"
-        android:visibility="gone" />
 </LinearLayout>
 
 </FrameLayout>

@@ -330,172 +330,93 @@ public class NeonWaveformView extends View {
     }
 
     private void rebuildShaders(int w, int h) {
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            crtBgPaint.setColor(0xFF070503);
-            crtBorderPaint.setColor(0xFF70583A);
-            crtBorderPaint.setStrokeWidth(Math.max(2f, w * 0.004f));
+        if (themeSkin == UiStyleMode.AMBER_EMBER) {
             barPaint.setShader(new LinearGradient(
                     0f, 0f, w, 0f,
-                    new int[]{0xFFD97706, 0xFFF59E0B, 0xFFFDE68A, 0xFFF59E0B, 0xFFD97706},
+                    new int[]{0xFFB83D00, 0xFFFF6A1A, 0xFFFFB273, 0xFFFF6A1A, 0xFFB83D00},
                     new float[]{0f, 0.25f, 0.50f, 0.75f, 1f},
                     Shader.TileMode.CLAMP
             ));
             barGlowPaint.setShader(new LinearGradient(
                     0f, 0f, w, 0f,
-                    new int[]{0x38D97706, 0x55F59E0B, 0x62FBBF24, 0x38D97706},
-                    new float[]{0f, 0.35f, 0.65f, 1f},
+                    new int[]{0x38B83D00, 0x55FF6A1A, 0x55FFB273, 0x38B83D00},
+                    null,
                     Shader.TileMode.CLAMP
             ));
             reflectionPaint.setShader(new LinearGradient(
-                    0f, h * 0.60f, 0f, h,
-                    new int[]{0x44F59E0B, 0x00000000},
+                    0f, h * 0.65f, 0f, h,
+                    new int[]{0x38FF6A1A, 0x00000000},
                     null,
                     Shader.TileMode.CLAMP
             ));
             waveGlowPaint.setShader(null);
-            waveGlowPaint.setColor(0x50F59E0B);
+            waveGlowPaint.setColor(0x4CFF6A1A);
             waveCorePaint.setShader(null);
-            waveCorePaint.setColor(0xFFFDE68A);
+            waveCorePaint.setColor(0xFFFFB273);
             waveSecondaryPaint.setShader(null);
-            waveSecondaryPaint.setColor(0xFFD97706);
+            waveSecondaryPaint.setColor(0xCCFF6A1A);
             waveFillPaint.setShader(null);
-            waveFillPaint.setColor(0x2AF59E0B);
+            waveFillPaint.setColor(0x22FF6A1A);
             return;
         }
 
-        if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
+        if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
             barPaint.setShader(new LinearGradient(
                     0f, 0f, w, 0f,
-                    new int[]{0xFF22C55E, 0xFFA3E635, 0xFFFACC15, 0xFFF97316, 0xFFFF2EF5},
+                    new int[]{0xFF8C1499, 0xFFE62EE6, 0xFFFF8BFF, 0xFFE62EE6, 0xFF8C1499},
                     new float[]{0f, 0.25f, 0.50f, 0.75f, 1f},
                     Shader.TileMode.CLAMP
             ));
             barGlowPaint.setShader(new LinearGradient(
                     0f, 0f, w, 0f,
-                    new int[]{0x3822C55E, 0x48FACC15, 0x48F97316, 0x48FF2EF5},
-                    new float[]{0f, 0.40f, 0.70f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            reflectionPaint.setShader(new LinearGradient(
-                    0f, h * 0.65f, 0f, h,
-                    new int[]{0x4000F0FF, 0x00000000},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            waveGlowPaint.setShader(new LinearGradient(
-                    0f, 0f, w, 0f,
-                    new int[]{0x5000F0FF, 0x558B5CF6, 0x55FF2EF5},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            waveCorePaint.setShader(new LinearGradient(
-                    0f, 0f, w, 0f,
-                    new int[]{0xFF00F0FF, 0xFF67E8F9, 0xFFFFFFFF, 0xFF00F0FF},
-                    new float[]{0f, 0.35f, 0.65f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            waveSecondaryPaint.setShader(new LinearGradient(
-                    0f, 0f, w, 0f,
-                    new int[]{0xFF22C55E, 0xFFFACC15, 0xFFF97316, 0xFFFF2EF5},
-                    new float[]{0f, 0.32f, 0.68f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            waveFillPaint.setShader(null);
-            waveFillPaint.setColor(0x00000000);
-            return;
-        }
-
-        if (themeSkin == UiStyleMode.RED_HELL) {
-            barPaint.setShader(new LinearGradient(
-                    0f, h * 0.1f, 0f, h * 0.9f,
-                    new int[]{0xFFFDE047, 0xFFF97316, 0xFFEF4444, 0xFF991B1B},
-                    new float[]{0f, 0.35f, 0.72f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            barGlowPaint.setShader(new LinearGradient(
-                    0f, 0f, 0f, h,
-                    new int[]{0x55F97316, 0x48EF4444, 0x207F1D1D},
+                    new int[]{0x388C1499, 0x55E62EE6, 0x55FF8BFF, 0x388C1499},
                     null,
                     Shader.TileMode.CLAMP
             ));
             reflectionPaint.setShader(new LinearGradient(
                     0f, h * 0.65f, 0f, h,
-                    new int[]{0x44EF4444, 0x00000000},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            waveGlowPaint.setShader(new LinearGradient(
-                    0f, 0f, w, 0f,
-                    new int[]{0x55EF4444, 0x62F97316, 0x55EF4444},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            waveCorePaint.setShader(new LinearGradient(
-                    0f, 0f, w, 0f,
-                    new int[]{0xFFF97316, 0xFFFDE047, 0xFFEF4444},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            waveSecondaryPaint.setShader(null);
-            waveSecondaryPaint.setColor(0xCCF97316);
-            waveFillPaint.setShader(new LinearGradient(
-                    0f, h * 0.3f, 0f, h * 0.9f,
-                    new int[]{0x4CEF4444, 0x20DC2626, 0x00000000},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            return;
-        }
-
-        if (themeSkin == UiStyleMode.STUDIO_MASTER) {
-            barPaint.setShader(new LinearGradient(
-                    0f, 0f, w, 0f,
-                    new int[]{0xFF22C55E, 0xFFD4AF37, 0xFFF59E0B, 0xFFFB7185},
-                    new float[]{0f, 0.38f, 0.72f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            barGlowPaint.setShader(null);
-            barGlowPaint.setColor(0x2AD4AF37);
-            reflectionPaint.setShader(new LinearGradient(
-                    0f, h * 0.65f, 0f, h,
-                    new int[]{0x28D4AF37, 0x00000000},
+                    new int[]{0x38E62EE6, 0x00000000},
                     null,
                     Shader.TileMode.CLAMP
             ));
             waveGlowPaint.setShader(null);
-            waveGlowPaint.setColor(0x3CD4AF37);
+            waveGlowPaint.setColor(0x4CE62EE6);
             waveCorePaint.setShader(null);
-            waveCorePaint.setColor(0xFFF8FAFC);
+            waveCorePaint.setColor(0xFFFF8BFF);
             waveSecondaryPaint.setShader(null);
-            waveSecondaryPaint.setColor(0xAAD4AF37);
+            waveSecondaryPaint.setColor(0xCCE62EE6);
             waveFillPaint.setShader(null);
-            waveFillPaint.setColor(0x1CD4AF37);
+            waveFillPaint.setColor(0x22E62EE6);
             return;
         }
 
-        if (themeSkin == UiStyleMode.LUXURY_GOLD) {
+        if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
             barPaint.setShader(new LinearGradient(
                     0f, 0f, w, 0f,
-                    new int[]{0xFF926F18, 0xFFD4AF37, 0xFFFEF08A, 0xFFD4AF37, 0xFF926F18},
+                    new int[]{0xFF9F3124, 0xFFFF6B3D, 0xFFFFB347, 0xFFFF6B3D, 0xFF9F3124},
                     new float[]{0f, 0.25f, 0.50f, 0.75f, 1f},
                     Shader.TileMode.CLAMP
             ));
-            barGlowPaint.setShader(null);
-            barGlowPaint.setColor(0x36D4AF37);
+            barGlowPaint.setShader(new LinearGradient(
+                    0f, 0f, w, 0f,
+                    new int[]{0x349F3124, 0x4EFFB347, 0x4EFF6B3D, 0x349F3124},
+                    null,
+                    Shader.TileMode.CLAMP
+            ));
             reflectionPaint.setShader(new LinearGradient(
                     0f, h * 0.65f, 0f, h,
-                    new int[]{0x33D4AF37, 0x00000000},
+                    new int[]{0x34FFB347, 0x00000000},
                     null,
                     Shader.TileMode.CLAMP
             ));
             waveGlowPaint.setShader(null);
-            waveGlowPaint.setColor(0x40F5D061);
+            waveGlowPaint.setColor(0x44FFB347);
             waveCorePaint.setShader(null);
-            waveCorePaint.setColor(0xFFFEF08A);
+            waveCorePaint.setColor(0xFFFFD8A3);
             waveSecondaryPaint.setShader(null);
-            waveSecondaryPaint.setColor(0xAAD4AF37);
+            waveSecondaryPaint.setColor(0xCCC43D2C);
             waveFillPaint.setShader(null);
-            waveFillPaint.setColor(0x22D4AF37);
+            waveFillPaint.setColor(0x20FF7A2F);
             return;
         }
 
@@ -675,19 +596,10 @@ public class NeonWaveformView extends View {
             }
         }
 
-        // Industrial Steel CRT screen cavity backdrop
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            crtRect.set(4f, 4f, widthPx - 4f, heightPx - 4f);
-            float corner = Math.min(18f, heightPx * 0.16f);
-            canvas.drawRoundRect(crtRect, corner, corner, crtBgPaint);
-            canvas.drawRoundRect(crtRect, corner, corner, crtBorderPaint);
-        }
-
         // Draw animated floating beat-reactive neon bokeh sparks behind waveform
-        // (Disabled on OLED DARK_MINIMAL & INDUSTRIAL_STEEL CRT to preserve crisp aesthetics & save GPU)
+        // (Disabled on OLED DARK_MINIMAL to preserve crisp aesthetics & save GPU)
         if (isPlaying && liveEnergy > 0.02f && maxParticleCount > 0
-                && themeSkin != UiStyleMode.DARK_MINIMAL
-                && themeSkin != UiStyleMode.INDUSTRIAL_STEEL) {
+                && themeSkin != UiStyleMode.DARK_MINIMAL) {
             float boost = 1.0f + liveEnergy * 1.8f + liveBass * 0.6f;
             for (int i = 0; i < maxParticleCount; i++) {
                 if (isPlaying) {
@@ -700,10 +612,12 @@ public class NeonWaveformView extends View {
                 float px = partX[i] * widthPx + (float) Math.sin(phase * 0.9f + partPhase[i]) * 8f;
                 float py = partY[i] * heightPx;
                 int baseColor;
-                if (themeSkin == UiStyleMode.RED_HELL) {
-                    baseColor = (i % 2 == 0) ? 0xFFF97316 : 0xFFEF4444;
-                } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-                    baseColor = (i % 2 == 0) ? 0xFFF5D061 : 0xFFD4AF37;
+                if (themeSkin == UiStyleMode.AMBER_EMBER) {
+                    baseColor = (i % 2 == 0) ? 0xFFFF6A1A : 0xFFFFB273;
+                } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
+                    baseColor = (i % 2 == 0) ? 0xFFE62EE6 : 0xFFFF8BFF;
+                } else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
+                    baseColor = (i % 2 == 0) ? 0xFFFFB347 : 0xFFC43D2C;
                 } else {
                     baseColor = (i % 3 == 0) ? colorSecondary : ((i % 3 == 1) ? colorPrimary : colorTertiary);
                 }
@@ -723,15 +637,7 @@ public class NeonWaveformView extends View {
         // skin/mode (no bass-dependent display amplification).
         float bassAmpScale = 1.0f;
 
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            drawIndustrialDotMatrix(canvas, padX, usableW, slotW, bassAmpScale);
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
-            drawRedHellFlames(canvas, padX, usableW, slotW, barW, haloPad, bassAmpScale);
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
-            drawCyberpunkDualRibbons(canvas, padX, usableW, slotW, barW, bassAmpScale);
-        } else if (themeSkin == UiStyleMode.DARK_MINIMAL
-                || themeSkin == UiStyleMode.STUDIO_MASTER
-                || themeSkin == UiStyleMode.LUXURY_GOLD) {
+        if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             drawPrecisionHairlineWave(canvas, padX, usableW, slotW, bassAmpScale);
         } else if (visualMode == VisualMode.MIRROR_PULSE) {
             float centerY = heightPx * 0.5f;
@@ -979,92 +885,7 @@ public class NeonWaveformView extends View {
         }
     }
 
-    /** Screenshot 1: Industrial Steel — symmetrical amber dot-matrix LED columns inside CRT bezel. */
-    private void drawIndustrialDotMatrix(Canvas canvas, float padX, float usableW, float slotW, float bassAmpScale) {
-        float centerY = heightPx * 0.5f;
-        float maxHalf = heightPx * 0.39f * Math.min(1.15f, bassAmpScale);
-        float dotW = Math.max(3f, slotW * 0.56f);
-        float dotH = Math.max(2.5f, heightPx * 0.038f);
-        float stepY = dotH * 1.55f;
-        int maxRows = Math.max(3, Math.round(maxHalf / stepY));
-
-        for (int i = 0; i < BAR_COUNT; i++) {
-            float cx = padX + i * slotW + slotW * 0.5f;
-            int litRows = Math.max(0, Math.min(maxRows, Math.round(displayBars[i] * maxRows)));
-
-            // Center dot
-            skinCellPaint.setColor(0xFFFDE68A);
-            cellRect.set(cx - dotW * 0.5f, centerY - dotH * 0.5f, cx + dotW * 0.5f, centerY + dotH * 0.5f);
-            canvas.drawRoundRect(cellRect, dotH * 0.35f, dotH * 0.35f, skinCellPaint);
-
-            for (int r = 1; r <= litRows; r++) {
-                float frac = (float) r / maxRows;
-                int col = frac > 0.72f ? 0xFFD97706 : (frac > 0.35f ? 0xFFF59E0B : 0xFFFDE68A);
-                skinCellPaint.setColor(col);
-                float dy = r * stepY;
-                // Top & bottom symmetric LED dots
-                cellRect.set(cx - dotW * 0.5f, centerY - dy - dotH * 0.5f, cx + dotW * 0.5f, centerY - dy + dotH * 0.5f);
-                canvas.drawRoundRect(cellRect, dotH * 0.35f, dotH * 0.35f, skinCellPaint);
-                cellRect.set(cx - dotW * 0.5f, centerY + dy - dotH * 0.5f, cx + dotW * 0.5f, centerY + dy + dotH * 0.5f);
-                canvas.drawRoundRect(cellRect, dotH * 0.35f, dotH * 0.35f, skinCellPaint);
-            }
-        }
-    }
-
-    /** Screenshot 2: Red Hell — molten orange/crimson flame tongues + glowing ember horizon line. */
-    private void drawRedHellFlames(Canvas canvas, float padX, float usableW, float slotW, float barW, float haloPad, float bassAmpScale) {
-        float centerY = heightPx * 0.54f;
-        float maxHalf = heightPx * 0.40f * Math.min(1.18f, bassAmpScale);
-        for (int i = 0; i < BAR_COUNT; i++) {
-            float cx = padX + i * slotW + slotW * 0.5f;
-            float halfH = Math.max(barW * 0.9f, Math.min(heightPx * 0.44f, displayBars[i] * maxHalf));
-            barRect.set(cx - barW * 0.55f - haloPad, centerY - halfH - haloPad * 0.6f,
-                    cx + barW * 0.55f + haloPad, centerY + halfH * 0.72f + haloPad * 0.4f);
-            canvas.drawRoundRect(barRect, barW, barW, barGlowPaint);
-
-            barRect.set(cx - barW * 0.44f, centerY - halfH, cx + barW * 0.44f, centerY + halfH * 0.68f);
-            canvas.drawRoundRect(barRect, barW * 0.45f, barW * 0.45f, barPaint);
-        }
-        canvas.drawLine(padX, centerY, padX + usableW, centerY, waveCorePaint);
-    }
-
-    /** Screenshot 3: Cyberpunk Neon — rainbow capsule spectrum + intersecting cyan & hot gold/magenta ribbons. */
-    private void drawCyberpunkDualRibbons(Canvas canvas, float padX, float usableW, float slotW, float barW, float bassAmpScale) {
-        float centerY = heightPx * 0.5f;
-        float maxHalf = heightPx * 0.34f * Math.min(1.14f, bassAmpScale);
-        float radius = barW * 0.45f;
-        for (int i = 0; i < BAR_COUNT; i++) {
-            float cx = padX + i * slotW + slotW * 0.5f;
-            float halfH = Math.max(barW * 0.55f, Math.min(heightPx * 0.38f, displayBars[i] * maxHalf));
-            barRect.set(cx - barW * 0.44f, centerY - halfH, cx + barW * 0.44f, centerY + halfH);
-            canvas.drawRoundRect(barRect, radius, radius, barPaint);
-        }
-
-        wavePath1.reset();
-        wavePath2.reset();
-        int steps = 64;
-        float amp1 = heightPx * 0.28f * liveEnergy * bassAmpScale;
-        float amp2 = heightPx * 0.25f * liveEnergy * bassAmpScale;
-        for (int s = 0; s <= steps; s++) {
-            float t = (float) s / steps;
-            float x = padX + t * usableW;
-            float taper = (float) Math.sin(t * Math.PI);
-            float y1 = centerY - (float) Math.sin(t * Math.PI * 3.0 + phase) * amp1 * taper;
-            float y2 = centerY + (float) Math.sin(t * Math.PI * 3.0 - phase * 1.1f) * amp2 * taper;
-            if (s == 0) {
-                wavePath1.moveTo(x, y1);
-                wavePath2.moveTo(x, y2);
-            } else {
-                wavePath1.lineTo(x, y1);
-                wavePath2.lineTo(x, y2);
-            }
-        }
-        canvas.drawPath(wavePath1, waveGlowPaint);
-        canvas.drawPath(wavePath1, waveCorePaint);
-        canvas.drawPath(wavePath2, waveSecondaryPaint);
-    }
-
-    /** Screenshots 4, 5, 6: Studio Master / Luxury Gold / Dark Minimal — crisp 4K hairline mirror stems. */
+    /** DARK_MINIMAL — crisp 4K hairline mirror stems. */
     private void drawPrecisionHairlineWave(Canvas canvas, float padX, float usableW, float slotW, float bassAmpScale) {
         float centerY = heightPx * 0.52f;
         float stemW = Math.max(2.0f, slotW * 0.24f);
@@ -1078,21 +899,7 @@ public class NeonWaveformView extends View {
             canvas.drawRoundRect(barRect, capRadius, capRadius, barPaint);
         }
 
-        if (themeSkin == UiStyleMode.LUXURY_GOLD || themeSkin == UiStyleMode.STUDIO_MASTER) {
-            wavePath1.reset();
-            int steps = 56;
-            float amp = heightPx * 0.18f * liveEnergy;
-            for (int s = 0; s <= steps; s++) {
-                float t = (float) s / steps;
-                float x = padX + t * usableW;
-                float y = centerY - (float) Math.sin(t * Math.PI * 3.2 + phase) * amp * (float) Math.sin(t * Math.PI);
-                if (s == 0) wavePath1.moveTo(x, y);
-                else wavePath1.lineTo(x, y);
-            }
-            canvas.drawPath(wavePath1, waveCorePaint);
-        } else {
-            // DARK_MINIMAL: single razor-sharp 1px baseline
-            canvas.drawLine(padX, centerY, padX + usableW, centerY, waveSecondaryPaint);
-        }
+        // DARK_MINIMAL: single razor-sharp 1px baseline
+        canvas.drawLine(padX, centerY, padX + usableW, centerY, waveSecondaryPaint);
     }
 }

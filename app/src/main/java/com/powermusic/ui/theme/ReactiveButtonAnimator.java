@@ -88,11 +88,23 @@ public class ReactiveButtonAnimator {
         final View card;
         final float phaseOffsetDeg;
         final int[] colorBuf = new int[3];
+        // Last quantized border actually applied; setColors/setStroke (and
+        // the invalidate they trigger) are skipped while the quantized
+        // value is unchanged, instead of every animation frame.
+        final int[] lastAppliedColors = new int[3];
+        boolean borderApplied = false;
+        int lastStrokeColor = 0;
+        int lastStrokeWidth = -1;
 
         CardPulseTarget(View card, float phaseOffsetDeg) {
             this.card = card;
             this.phaseOffsetDeg = phaseOffsetDeg;
         }
+    }
+
+    /** Quantize every ARGB channel to 16-step (>>4) buckets. */
+    private static int quantizeColor(int color) {
+        return color & 0xF0F0F0F0;
     }
 
     private final List<ImageButton> playButtons = new ArrayList<>();
@@ -106,6 +118,8 @@ public class ReactiveButtonAnimator {
     private GradientDrawable discoCanvasBg;
     private final int[] discoCanvasColors = new int[3];
     private final int[] heroColorsBuf = new int[3];
+    private final int[] heroLastAppliedColors = new int[3];
+    private boolean heroBorderApplied = false;
     private final int[] playColorsBuf = new int[3];
     private final android.graphics.Rect visibleRectScratch = new android.graphics.Rect();
     private int lastArtStrokeColor = 0;
@@ -218,7 +232,9 @@ public class ReactiveButtonAnimator {
         if (this.uiStyleMode == next) return;
         this.uiStyleMode = next;
         lastArtStrokeColor = 0;
-        if (next == UiStyleMode.INDUSTRIAL_STEEL) {
+        if (next == UiStyleMode.AMBER_EMBER
+                || next == UiStyleMode.MAGENTA_BIG_KNOB
+                || next == UiStyleMode.MAGMA_TUBE_RACK) {
             resetDiscoCardTransforms();
             for (IconTarget item : iconButtons) {
                 item.view.clearColorFilter();
@@ -434,7 +450,9 @@ public class ReactiveButtonAnimator {
 
         boolean lightCanvas = uiStyleMode != null && !uiStyleMode.isDarkCanvas;
         boolean proSkinLocked = uiStyleMode != null && uiStyleMode.isProThemeSkin() && !discoClubMode;
-        boolean steelHardwareLock = uiStyleMode == UiStyleMode.INDUSTRIAL_STEEL;
+        boolean hardwareDeckLock = uiStyleMode == UiStyleMode.AMBER_EMBER
+                || uiStyleMode == UiStyleMode.MAGENTA_BIG_KNOB
+                || uiStyleMode == UiStyleMode.MAGMA_TUBE_RACK;
         boolean minimalOled = uiStyleMode == UiStyleMode.DARK_MINIMAL && !discoClubMode;
         float beatPulse = isPlaying
                 ? Math.min(1f, Math.max(smoothBass, beatFlash) * (discoClubMode ? 1.25f : 1.05f))
@@ -460,17 +478,17 @@ public class ReactiveButtonAnimator {
                     playBtn.setScaleX(playScale);
                     playBtn.setScaleY(playScale);
                 }
-                if (!steelHardwareLock) {
+                if (!hardwareDeckLock) {
                     updatePlayButtonGradient(playBtn, ringC1, ringC2, ringC3, lightCanvas);
                 }
             }
 
-            // 2. Pill buttons with theme-consistent strokes & micro-bounce (preserved in Steel Hardware & Neon 3D)
-            float pillScale = isPlaying ? (1.0f + beatPulse * (discoClubMode ? 0.036f : (steelHardwareLock ? 0.01f : 0.018f))) : 1.0f;
+            // 2. Pill buttons with theme-consistent strokes & micro-bounce (preserved in hardware decks & Neon 3D)
+            float pillScale = isPlaying ? (1.0f + beatPulse * (discoClubMode ? 0.036f : (hardwareDeckLock ? 0.01f : 0.018f))) : 1.0f;
             boolean keep3DPillBg = uiStyleMode != null && uiStyleMode.is3dGlassStyle() && !discoClubMode;
             for (PillTarget pill : pillButtons) {
                 if (!pill.container.isShown()) continue;
-                if (!steelHardwareLock) {
+                if (!hardwareDeckLock) {
                     int c1 = resolveThemeReactiveColor(huePhaseDeg + pill.phaseOffsetDeg, lightCanvas);
                     if (keep3DPillBg) {
                         if (pill.icon != null) pill.icon.setColorFilter(c1);
@@ -486,11 +504,11 @@ public class ReactiveButtonAnimator {
                 }
             }
 
-            // 3. Transport, header & toolbar icon buttons (preserve circular brushed steel discs in Industrial Steel)
-            float iconBeatScale = isPlaying ? (1.0f + beatPulse * (discoClubMode ? 0.10f : (steelHardwareLock ? 0.025f : 0.055f))) : 1.0f;
+            // 3. Transport, header & toolbar icon buttons (preserve hardware console chrome)
+            float iconBeatScale = isPlaying ? (1.0f + beatPulse * (discoClubMode ? 0.10f : (hardwareDeckLock ? 0.025f : 0.055f))) : 1.0f;
             for (IconTarget item : iconButtons) {
                 if (!item.view.isShown()) continue;
-                if (steelHardwareLock) {
+                if (hardwareDeckLock) {
                     if (item.savedOriginalBg && item.view.getBackground() == item.haloDrawable) {
                         item.view.setBackground(item.originalBg);
                     }
@@ -594,7 +612,7 @@ public class ReactiveButtonAnimator {
             if (!art.isShown()) continue;
             art.setScaleX(artScale);
             art.setScaleY(artScale);
-            if (artCsl != null && !steelHardwareLock) {
+            if (artCsl != null && !hardwareDeckLock) {
                 art.setStrokeColor(artCsl);
             }
         }
@@ -610,7 +628,7 @@ public class ReactiveButtonAnimator {
         }
 
         // 5. Hero Player Card border glow (or full-screen Disco Mode whole-screen beat reactivity!)
-        if (discoClubMode && !lightCanvas && !steelHardwareLock) {
+        if (discoClubMode && !lightCanvas && !hardwareDeckLock) {
             stepWholeScreenDiscoReaction(ringC1, ringC2, ringC3, beatPulse);
         } else if (heroCardView != null && heroCardView.isShown() && !lightCanvas && !proSkinLocked) {
             Drawable bg = heroCardView.getBackground();
@@ -618,10 +636,17 @@ public class ReactiveButtonAnimator {
                 Drawable border = ((LayerDrawable) bg).getDrawable(0);
                 if (border instanceof GradientDrawable) {
                     int bAlpha = Math.round((0.55f + 0.45f * beatPulse) * 255f);
-                    heroColorsBuf[0] = NeonPalette.withAlpha(ringC1, bAlpha);
-                    heroColorsBuf[1] = NeonPalette.withAlpha(ringC2, bAlpha);
-                    heroColorsBuf[2] = NeonPalette.withAlpha(ringC3, bAlpha);
-                    ((GradientDrawable) border).setColors(heroColorsBuf);
+                    heroColorsBuf[0] = quantizeColor(NeonPalette.withAlpha(ringC1, bAlpha));
+                    heroColorsBuf[1] = quantizeColor(NeonPalette.withAlpha(ringC2, bAlpha));
+                    heroColorsBuf[2] = quantizeColor(NeonPalette.withAlpha(ringC3, bAlpha));
+                    if (!heroBorderApplied
+                            || heroColorsBuf[0] != heroLastAppliedColors[0]
+                            || heroColorsBuf[1] != heroLastAppliedColors[1]
+                            || heroColorsBuf[2] != heroLastAppliedColors[2]) {
+                        heroBorderApplied = true;
+                        System.arraycopy(heroColorsBuf, 0, heroLastAppliedColors, 0, 3);
+                        ((GradientDrawable) border).setColors(heroColorsBuf);
+                    }
                 }
             }
         }
@@ -660,15 +685,28 @@ public class ReactiveButtonAnimator {
                 Drawable border = ((LayerDrawable) bg).getDrawable(0);
                 if (border instanceof GradientDrawable) {
                     int bAlpha = Math.round((0.55f + 0.45f * beatPulse) * 255f);
-                    target.colorBuf[0] = NeonPalette.withAlpha(cardC1, bAlpha);
-                    target.colorBuf[1] = NeonPalette.withAlpha(cardC2, bAlpha);
-                    target.colorBuf[2] = NeonPalette.withAlpha(cardC3, bAlpha);
-                    ((GradientDrawable) border).setColors(target.colorBuf);
+                    target.colorBuf[0] = quantizeColor(NeonPalette.withAlpha(cardC1, bAlpha));
+                    target.colorBuf[1] = quantizeColor(NeonPalette.withAlpha(cardC2, bAlpha));
+                    target.colorBuf[2] = quantizeColor(NeonPalette.withAlpha(cardC3, bAlpha));
+                    if (!target.borderApplied
+                            || target.colorBuf[0] != target.lastAppliedColors[0]
+                            || target.colorBuf[1] != target.lastAppliedColors[1]
+                            || target.colorBuf[2] != target.lastAppliedColors[2]) {
+                        target.borderApplied = true;
+                        System.arraycopy(target.colorBuf, 0, target.lastAppliedColors, 0, 3);
+                        ((GradientDrawable) border).setColors(target.colorBuf);
+                    }
                 }
             } else if (bg instanceof GradientDrawable) {
                 int sAlpha = Math.round((0.45f + 0.55f * beatPulse) * 255f);
-                ((GradientDrawable) bg).setStroke(Math.max(2, Math.round((1.5f + beatPulse) * density)),
-                        NeonPalette.withAlpha(cardC1, sAlpha));
+                int strokeColor = quantizeColor(NeonPalette.withAlpha(cardC1, sAlpha));
+                int strokeWidth = Math.max(2, Math.round((1.5f + beatPulse) * density));
+                if (strokeColor != target.lastStrokeColor
+                        || strokeWidth != target.lastStrokeWidth) {
+                    target.lastStrokeColor = strokeColor;
+                    target.lastStrokeWidth = strokeWidth;
+                    ((GradientDrawable) bg).setStroke(strokeWidth, strokeColor);
+                }
             }
         }
     }

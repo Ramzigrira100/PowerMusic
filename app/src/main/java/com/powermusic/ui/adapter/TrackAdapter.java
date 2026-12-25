@@ -9,6 +9,8 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.powermusic.R;
 import com.powermusic.data.AudioLibraryRepository;
@@ -40,6 +42,7 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
     private int cachedTextSecondary = 0;
     private int cachedTextPrimary = 0;
     private UiStyleMode uiStyleMode = UiStyleMode.NEON_COSMIC;
+    private RecyclerView recyclerView;
 
     public TrackAdapter(AudioLibraryRepository repository, OnTrackClickListener listener) {
         this.repository = repository;
@@ -59,11 +62,85 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
     }
 
     public void submitList(List<Track> newTracks) {
-        items.clear();
-        if (newTracks != null) {
-            items.addAll(newTracks);
+        // Defensive copy: callers mutate and resubmit the same list instance.
+        List<Track> next = newTracks != null ? new ArrayList<>(newTracks) : new ArrayList<>();
+        // ID guard: identical IDs in identical order with identical row
+        // content is a no-op (the common re-submit on every refresh).
+        if (next.size() == items.size()) {
+            boolean identical = true;
+            for (int i = 0; i < next.size(); i++) {
+                if (!sameRowContent(items.get(i), next.get(i))) {
+                    identical = false;
+                    break;
+                }
+            }
+            if (identical) return;
         }
-        notifyDataSetChanged();
+        List<Track> previous = new ArrayList<>(items);
+        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override
+            public int getOldListSize() {
+                return previous.size();
+            }
+
+            @Override
+            public int getNewListSize() {
+                return next.size();
+            }
+
+            @Override
+            public boolean areItemsTheSame(int oldPos, int newPos) {
+                return Objects.equals(previous.get(oldPos).getId(), next.get(newPos).getId());
+            }
+
+            @Override
+            public boolean areContentsTheSame(int oldPos, int newPos) {
+                return sameRowContent(previous.get(oldPos), next.get(newPos));
+            }
+        });
+        items.clear();
+        items.addAll(next);
+        diff.dispatchUpdatesTo(this);
+    }
+
+    private static boolean sameRowContent(Track a, Track b) {
+        return Objects.equals(a.getId(), b.getId())
+                && Objects.equals(a.getTitle(), b.getTitle())
+                && Objects.equals(a.getArtist(), b.getArtist())
+                && a.getDurationMs() == b.getDurationMs()
+                && Objects.equals(a.getFormat(), b.getFormat())
+                && Objects.equals(a.getUri(), b.getUri());
+    }
+
+    @Override
+    public void onAttachedToRecyclerView(@NonNull RecyclerView rv) {
+        super.onAttachedToRecyclerView(rv);
+        recyclerView = rv;
+    }
+
+    @Override
+    public void onDetachedFromRecyclerView(@NonNull RecyclerView rv) {
+        if (recyclerView == rv) recyclerView = null;
+        super.onDetachedFromRecyclerView(rv);
+    }
+
+    /** Payload rebind of visible rows only; off-screen rows rebind on scroll. */
+    private void notifyVisibleRangeChanged(String payload) {
+        if (items.isEmpty()) return;
+        RecyclerView.LayoutManager lm = recyclerView != null
+                ? recyclerView.getLayoutManager() : null;
+        if (lm instanceof LinearLayoutManager) {
+            LinearLayoutManager llm = (LinearLayoutManager) lm;
+            int first = llm.findFirstVisibleItemPosition();
+            int last = llm.findLastVisibleItemPosition();
+            if (first >= 0 && last >= first) {
+                first = Math.min(first, items.size() - 1);
+                last = Math.min(last, items.size() - 1);
+                notifyItemRangeChanged(first, last - first + 1, payload);
+                return;
+            }
+        }
+        notifyItemRangeChanged(0, items.size(), payload);
     }
 
     public void setPlaybackState(String trackId, boolean playing) {
@@ -93,18 +170,14 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
             return;
         }
         this.activePalette = next;
-        if (!items.isEmpty()) {
-            notifyItemRangeChanged(0, items.size(), PAYLOAD_STYLE);
-        }
+        notifyVisibleRangeChanged(PAYLOAD_STYLE);
     }
 
     public void setUiStyleMode(UiStyleMode mode) {
         UiStyleMode next = mode != null ? mode : UiStyleMode.NEON_COSMIC;
         if (this.uiStyleMode == next) return;
         this.uiStyleMode = next;
-        if (!items.isEmpty()) {
-            notifyItemRangeChanged(0, items.size(), PAYLOAD_STYLE);
-        }
+        notifyVisibleRangeChanged(PAYLOAD_STYLE);
     }
 
     private int findIndexById(String trackId) {

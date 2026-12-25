@@ -19,6 +19,7 @@ public final class HapticBassSync {
 
     private final Vibrator vibrator;
     private final AtomicBoolean pulsePending = new AtomicBoolean(false);
+    private final AtomicBoolean shutDown = new AtomicBoolean(false);
     private final ExecutorService hapticExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "NeonHapticWorker");
         t.setDaemon(true);
@@ -49,8 +50,28 @@ public final class HapticBassSync {
         }
     }
 
+    /**
+     * Permanently stops this instance: rejects further pulses, cancels any
+     * ongoing vibration and terminates the worker thread. Idempotent and
+     * safe to call from any thread; a shut-down instance cannot be reused.
+     */
+    public void shutdown() {
+        if (!shutDown.compareAndSet(false, true)) return;
+        pulsePending.set(false);
+        try {
+            hapticExecutor.shutdownNow();
+        } catch (Throwable ignored) {}
+        try {
+            if (vibrator != null) vibrator.cancel();
+        } catch (Throwable ignored) {}
+    }
+
+    public boolean isShutdown() {
+        return shutDown.get();
+    }
+
     public void onBassSample(float bassEnergy, boolean enabled, boolean allowedByPowerTier) {
-        if (!enabled || !allowedByPowerTier || vibrator == null || !Float.isFinite(bassEnergy)) {
+        if (shutDown.get() || !enabled || !allowedByPowerTier || vibrator == null || !Float.isFinite(bassEnergy)) {
             smoothedBass *= 0.85f;
             return;
         }
@@ -65,6 +86,7 @@ public final class HapticBassSync {
                 try {
                     hapticExecutor.execute(() -> {
                         try {
+                            if (shutDown.get()) return;
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 vibrator.vibrate(VibrationEffect.createOneShot(18L, amp));
                             } else {

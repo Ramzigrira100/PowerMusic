@@ -93,6 +93,19 @@ public class AudioLibraryRepository {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final LruCache<String, Bitmap> artCache;
     private final Set<String> noArtCache = ConcurrentHashMap.newKeySet();
+    /**
+     * In-flight album-art loads keyed by cache key (trackId@sizeBucket).
+     * Identical concurrent requests join the first load's callback list
+     * instead of decoding the same art several times in parallel.
+     * Guarded by itself.
+     */
+    private final Map<String, List<AlbumArtCallback>> artInFlight = new ConcurrentHashMap<>();
+    // loadAllTracks coalescing state, guarded by libraryLoadLock.
+    private final Object libraryLoadLock = new Object();
+    private boolean libraryScanInFlight = false;
+    private long libraryScanStartedAtMs = 0L;
+    private List<LibraryCallback> libraryScanCallbacks = new ArrayList<>();
+    private List<LibraryCallback> libraryTrailingCallbacks = new ArrayList<>();
 
     public AudioLibraryRepository(Context context) {
         this.appContext = context.getApplicationContext();
@@ -157,6 +170,12 @@ public class AudioLibraryRepository {
 
     public void shutdown() {
         shutDown = true;
+        synchronized (libraryLoadLock) {
+            libraryScanInFlight = false;
+            libraryScanCallbacks = new ArrayList<>();
+            libraryTrailingCallbacks = new ArrayList<>();
+        }
+        artInFlight.clear();
         mainHandler.removeCallbacksAndMessages(null);
         libraryExecutor.shutdownNow();
         metadataExecutor.shutdownNow();
@@ -415,32 +434,92 @@ public class AudioLibraryRepository {
         }
     }
 
+    /**
+     * Loads the library, coalescing concurrent calls: calls arriving in a
+     * burst share one scan instead of queueing duplicate full scans on the
+     * single-thread executor. A call arriving well after the running scan
+     * started (e.g. refresh after an import) is not served that scan's
+     * possibly-stale result; it joins one trailing scan instead.
+     */
     public void loadAllTracks(LibraryCallback callback) {
         if (callback == null) return;
-        boolean submitted = executeSafely(libraryExecutor, () -> {
-            Map<String, Track> trackMap = new LinkedHashMap<>();
-            Set<String> knownPaths = new HashSet<>();
-            Set<String> favorites = getFavoriteIds();
-            Set<String> hiddenIds = getHiddenTrackIds();
-
-            if (PermissionHelper.hasAudioReadPermission(appContext)) {
-                scanMediaStoreAudio(trackMap, knownPaths, favorites);
-                scanMediaStoreFilesFallback(trackMap, knownPaths, favorites);
-                scanExternalStorageDirectories(trackMap, knownPaths, favorites);
-            }
-            loadImportedSafTracks(trackMap, knownPaths, favorites);
-
-            if (!hiddenIds.isEmpty()) {
-                for (String hid : hiddenIds) {
-                    trackMap.remove(hid);
+        synchronized (libraryLoadLock) {
+            if (libraryScanInFlight) {
+                long ageMs = System.currentTimeMillis() - libraryScanStartedAtMs;
+                if (ageMs <= 1500L) {
+                    libraryScanCallbacks.add(callback);
+                } else {
+                    libraryTrailingCallbacks.add(callback);
                 }
+                return;
             }
+            libraryScanInFlight = true;
+            libraryScanStartedAtMs = System.currentTimeMillis();
+            libraryScanCallbacks = new ArrayList<>();
+            libraryScanCallbacks.add(callback);
+        }
+        startLibraryScan();
+    }
 
-            List<Track> result = new ArrayList<>(trackMap.values());
-            mainHandler.post(() -> callback.onLibraryLoaded(result));
+    private void startLibraryScan() {
+        boolean submitted = executeSafely(libraryExecutor, () -> {
+            List<Track> result;
+            try {
+                Map<String, Track> trackMap = new LinkedHashMap<>();
+                Set<String> knownPaths = new HashSet<>();
+                Set<String> favorites = getFavoriteIds();
+                Set<String> hiddenIds = getHiddenTrackIds();
+
+                if (PermissionHelper.hasAudioReadPermission(appContext)) {
+                    scanMediaStoreAudio(trackMap, knownPaths, favorites);
+                    scanMediaStoreFilesFallback(trackMap, knownPaths, favorites);
+                    scanExternalStorageDirectories(trackMap, knownPaths, favorites);
+                }
+                loadImportedSafTracks(trackMap, knownPaths, favorites);
+
+                if (!hiddenIds.isEmpty()) {
+                    for (String hid : hiddenIds) {
+                        trackMap.remove(hid);
+                    }
+                }
+
+                result = new ArrayList<>(trackMap.values());
+            } catch (Throwable e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "library scan failed", e);
+                result = new ArrayList<>();
+            }
+            finishLibraryScan(result);
         });
         if (!submitted) {
-            mainHandler.post(() -> callback.onLibraryLoaded(new ArrayList<>()));
+            finishLibraryScan(new ArrayList<>());
+        }
+    }
+
+    private void finishLibraryScan(List<Track> result) {
+        List<LibraryCallback> toNotify;
+        boolean startTrailing;
+        synchronized (libraryLoadLock) {
+            toNotify = libraryScanCallbacks;
+            libraryScanCallbacks = new ArrayList<>();
+            if (!libraryTrailingCallbacks.isEmpty() && !shutDown) {
+                libraryScanCallbacks = libraryTrailingCallbacks;
+                libraryTrailingCallbacks = new ArrayList<>();
+                libraryScanStartedAtMs = System.currentTimeMillis();
+                startTrailing = true; // libraryScanInFlight stays true
+            } else {
+                libraryTrailingCallbacks = new ArrayList<>();
+                libraryScanInFlight = false;
+                startTrailing = false;
+            }
+        }
+        for (LibraryCallback cb : toNotify) {
+            // Each callback gets its own list copy so one consumer
+            // mutating its result cannot corrupt another's.
+            List<Track> copy = new ArrayList<>(result);
+            mainHandler.post(() -> cb.onLibraryLoaded(copy));
+        }
+        if (startTrailing) {
+            startLibraryScan();
         }
     }
 
@@ -617,7 +696,7 @@ public class AudioLibraryRepository {
                         duration,
                         format,
                         estBitrate,
-                        44100,
+                        0, // sample rate unknown until enriched; never invent 44100
                         mimeType != null ? mimeType : "audio/*",
                         artUri,
                         size,
@@ -729,7 +808,7 @@ public class AudioLibraryRepository {
                             0L,
                             inferFormat(displayName, mimeType),
                             0,
-                            44100,
+                            0, // sample rate unknown until enriched; never invent 44100
                             mimeType != null ? mimeType : "audio/*",
                             null,
                             size,
@@ -855,7 +934,7 @@ public class AudioLibraryRepository {
                         0L,
                         format,
                         0,
-                        44100,
+                        0, // sample rate unknown until enriched; never invent 44100
                         "audio/*",
                         null,
                         size,
@@ -916,7 +995,7 @@ public class AudioLibraryRepository {
         String album = "Imported Audio";
         long duration = 0;
         int bitrateKbps = 0;
-        int sampleRate = 44100;
+        int sampleRate = 0; // unknown until retriever reports it
         String mimeType = null;
         try {
             mimeType = resolver.getType(uri);
@@ -1063,9 +1142,47 @@ public class AudioLibraryRepository {
         }
     }
 
+    /**
+     * Rounds a requested art size down to a shared bucket so nearby sizes
+     * (list row vs. mini-player vs. detail) reuse one cached bitmap
+     * instead of caching the same cover several times at slightly
+     * different resolutions. Decoding happens at the bucket size, so a
+     * cached entry is never smaller than its key promises.
+     */
+    private int artSizeBucket(int targetSizePx) {
+        int effective = optimizer.getMaxAlbumArtPx(targetSizePx);
+        int[] tiers = {512, 384, 256, 192, 128, 96, 64};
+        for (int tier : tiers) {
+            if (effective >= tier) return tier;
+        }
+        return Math.max(32, effective);
+    }
+
+    private String artCacheKey(String trackId, int targetSizePx) {
+        return trackId + "@" + artSizeBucket(targetSizePx);
+    }
+
+    /**
+     * Synchronous cache peek for bind-time use (no decode, no posting):
+     * returns the cached bitmap for this track/size bucket, or null.
+     * Note LruCache.get also refreshes recency, which is desirable here.
+     */
+    public Bitmap peekCachedArt(Track track, int targetSizePx) {
+        if (track == null || track.getId() == null) return null;
+        return peekCachedArt(track.getId(), targetSizePx);
+    }
+
+    public Bitmap peekCachedArt(String trackId, int targetSizePx) {
+        if (trackId == null) return null;
+        Bitmap cached = artCache.get(artCacheKey(trackId, targetSizePx));
+        return (cached != null && !cached.isRecycled()) ? cached : null;
+    }
+
     public void loadAlbumArtAsync(Track track, int targetSizePx, AlbumArtCallback callback) {
         if (track == null || callback == null) return;
-        Bitmap cached = artCache.get(track.getId());
+        final int effectiveSize = artSizeBucket(targetSizePx);
+        final String cacheKey = track.getId() + "@" + effectiveSize;
+        Bitmap cached = artCache.get(cacheKey);
         if (cached != null && !cached.isRecycled()) {
             // Always deliver on the main thread, cache hit or not.
             mainHandler.post(() -> callback.onArtLoaded(track.getId(), cached));
@@ -1075,11 +1192,27 @@ public class AudioLibraryRepository {
             mainHandler.post(() -> callback.onArtLoaded(track.getId(), null));
             return;
         }
-        final int effectiveSize = optimizer.getMaxAlbumArtPx(targetSizePx);
+        // Merge identical in-flight requests: only the first caller
+        // submits a decode; later callers just join its callback list.
+        synchronized (artInFlight) {
+            List<AlbumArtCallback> waiters = artInFlight.get(cacheKey);
+            if (waiters != null) {
+                waiters.add(callback);
+                return;
+            }
+            waiters = new ArrayList<>();
+            waiters.add(callback);
+            artInFlight.put(cacheKey, waiters);
+        }
 
         boolean submitted = executeSafely(artExecutor, () -> {
+            Bitmap rechecked = artCache.get(cacheKey);
+            if (rechecked != null && !rechecked.isRecycled()) {
+                deliverArt(cacheKey, track.getId(), rechecked);
+                return;
+            }
             if (noArtCache.contains(track.getId())) {
-                mainHandler.post(() -> callback.onArtLoaded(track.getId(), null));
+                deliverArt(cacheKey, track.getId(), null);
                 return;
             }
             Bitmap bitmap = null;
@@ -1161,16 +1294,27 @@ public class AudioLibraryRepository {
             }
 
             if (bitmap != null) {
-                artCache.put(track.getId(), bitmap);
-                final Bitmap finalBitmap = bitmap;
-                mainHandler.post(() -> callback.onArtLoaded(track.getId(), finalBitmap));
+                artCache.put(cacheKey, bitmap);
+                deliverArt(cacheKey, track.getId(), bitmap);
             } else {
                 markNoArt(track.getId());
-                mainHandler.post(() -> callback.onArtLoaded(track.getId(), null));
+                deliverArt(cacheKey, track.getId(), null);
             }
         });
         if (!submitted) {
-            mainHandler.post(() -> callback.onArtLoaded(track.getId(), null));
+            deliverArt(cacheKey, track.getId(), null);
+        }
+    }
+
+    /** Removes the in-flight entry and notifies every merged waiter. */
+    private void deliverArt(String cacheKey, String trackId, Bitmap bitmap) {
+        List<AlbumArtCallback> waiters;
+        synchronized (artInFlight) {
+            waiters = artInFlight.remove(cacheKey);
+        }
+        if (waiters == null) return;
+        for (AlbumArtCallback waiter : waiters) {
+            mainHandler.post(() -> waiter.onArtLoaded(trackId, bitmap));
         }
     }
 

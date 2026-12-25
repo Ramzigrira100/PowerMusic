@@ -6,7 +6,10 @@ import android.graphics.Bitmap;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.os.Build;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,7 +29,11 @@ import com.powermusic.model.EqPreset;
 import com.powermusic.model.Track;
 import com.powermusic.ui.adapter.PresetAdapter;
 import com.powermusic.ui.adapter.TrackAdapter;
-import com.powermusic.ui.views.IndustrialFaderConsoleView;
+import com.powermusic.ui.views.AmberCurveGraphView;
+import com.powermusic.ui.views.AmberRingDialView;
+import com.powermusic.ui.views.HardwareVuGaugeView;
+import com.powermusic.ui.views.KnurledRackKnobView;
+import com.powermusic.ui.views.MagentaBigKnobView;
 import com.powermusic.ui.views.ModernDigitalMeterView;
 import com.powermusic.ui.views.Neon3dEmblemView;
 import com.powermusic.ui.views.NeonEqualizerView;
@@ -40,6 +47,7 @@ import com.powermusic.ui.views.RetroVinylView;
 import com.powermusic.ui.views.RotaryKnobView;
 import com.powermusic.ui.views.SignalWarningLampsView;
 import com.powermusic.ui.views.SpeakerMetricsView;
+import com.powermusic.ui.views.VerticalHardwareFaderView;
 import com.powermusic.util.TimeFormatter;
 import com.google.android.material.imageview.ShapeableImageView;
 import java.util.List;
@@ -59,7 +67,6 @@ public class PlayerUiStyleController {
         void onAbLoopClicked();
         void onSeekTo(int positionMs);
         void onUserSeekingChanged(boolean seeking);
-        void onFloatingCollapsedChanged(boolean collapsed);
         void onTrebleKnobChanged(int treblePercent);
         void onGainKnobsChanged(float gainLDb, float gainRDb);
         void onUiStyleButtonClicked();
@@ -120,7 +127,6 @@ public class PlayerUiStyleController {
     private View btnDiscoModeToggle;
     private ImageView iconDiscoModeToggle;
     private TextView textDiscoModeToggle;
-    private IndustrialFaderConsoleView industrialFaderConsole;
     private ImageButton heroBtnShuffle;
     private ImageButton heroBtnPrev;
     private ImageButton heroBtnPlayPause;
@@ -133,38 +139,103 @@ public class PlayerUiStyleController {
     private PresetAdapter presetAdapter;
     private NeonEqualizerView equalizerView;
 
-    // 07 Floating Mini views
-    private View floatingStage;
-    private ShapeableImageView floatingAlbumArt;
-    private TextView floatingTitle;
-    private TextView floatingArtist;
-    private ImageButton floatingBtnCollapse;
-    private ImageButton floatingBtnFavorite;
-    private NeonWaveformView floatingWaveform;
-    private SeekBar floatingSeekBar;
-    private TextView floatingCurrentTime;
-    private TextView floatingTotalTime;
-    private ImageButton floatingBtnShuffle;
-    private ImageButton floatingBtnPrev;
-    private ImageButton floatingBtnPlayPause;
-    private ImageButton floatingBtnNext;
-    private ImageButton floatingBtnRepeat;
-    private ImageButton floatingBtnMore;
+    // 04 Amber Ember Console views
+    private View amberStage;
+    private RotaryKnobView amberKnobGain;
+    private RotaryKnobView amberKnobComp;
+    private RotaryKnobView amberKnobHpf;
+    private RotaryKnobView amberKnobWidth;
+    private TextView amberStatusHz;
+    private TextView amberStatusDbfs;
+    private TextView amberBtnDspToggle;
+    private AmberRingDialView amberRingDial;
+    private TextView amberTitle;
+    private TextView amberArtist;
+    private TextView amberMetricTp;
+    private TextView amberMetricGr;
+    private TextView amberMetricBti;
+    private SeekBar amberSeekBar;
+    private TextView amberElapsedTime;
+    private TextView amberRemainingTime;
+    private AmberCurveGraphView amberCurveGraph;
+    private TextView amberReadoutBass;
+    private TextView amberReadoutSpl;
+    private VerticalHardwareFaderView amberFaderSub;
+    private VerticalHardwareFaderView amberFaderAir;
+    private VerticalHardwareFaderView amberFaderOut;
+    private ImageButton amberBtnFavorite;
+    private ImageButton amberBtnShuffle;
+    private ImageButton amberBtnPrev;
+    private ImageButton amberBtnPlayPause;
+    private ImageButton amberBtnNext;
+    private ImageButton amberBtnRepeat;
+    private ImageButton amberBtnMore;
 
-    // 07 Floating Mini docked compact bar
-    private View miniBarCard;
-    private ShapeableImageView miniBarArt;
-    private TextView miniBarTitle;
-    private TextView miniBarArtist;
-    private ImageButton miniBarBtnExpand;
-    private SeekBar miniBarSeekBar;
-    private TextView miniBarCurrentTime;
-    private TextView miniBarTotalTime;
-    private ImageButton miniBarBtnShuffle;
-    private ImageButton miniBarBtnPrev;
-    private ImageButton miniBarBtnPlayPause;
-    private ImageButton miniBarBtnNext;
-    private ImageButton miniBarBtnRepeat;
+    // 05 Magenta Big-Knob Deck views
+    private View magentaStage;
+    private TextView magentaTitle;
+    private TextView magentaArtist;
+    private ImageButton magentaBtnFavorite;
+    private ImageButton magentaBtnMore;
+    private MagentaBigKnobView magentaBigKnob;
+    private RotaryKnobView magentaKnobGain;
+    private RotaryKnobView magentaKnobBass;
+    private RotaryKnobView magentaKnobAir;
+    private RotaryKnobView magentaKnobPan;
+    private RotaryKnobView magentaKnobWidth;
+    private RotaryKnobView magentaKnobTube;
+    private VerticalHardwareFaderView magentaFaderLimit;
+    private VerticalHardwareFaderView magentaFaderComp;
+    private VerticalHardwareFaderView magentaFaderHpf;
+    private TextView magentaPadSub;
+    private TextView magentaPadAir;
+    private TextView magentaPadMono;
+    private TextView magentaPadMute;
+    private HardwareVuGaugeView magentaVuGauge;
+    private View magentaRockerEq;
+    private TextView magentaToggleEqLeft;
+    private TextView magentaToggleEqRight;
+    private View magentaRockerTube;
+    private TextView magentaToggleTubeLeft;
+    private TextView magentaToggleTubeRight;
+    private SeekBar magentaSeekBar;
+    private TextView magentaCurrentTime;
+    private TextView magentaTotalTime;
+    private ImageButton magentaBtnShuffle;
+    private ImageButton magentaBtnPrev;
+    private ImageButton magentaBtnPlayPause;
+    private ImageButton magentaBtnNext;
+    private ImageButton magentaBtnRepeat;
+    private boolean magentaMuted = false;
+    private int magentaPreMuteVolumePct = 55;
+
+    // 06 Magma Tube Rack views
+    private View magmaStage;
+    private TextView magmaTitle;
+    private TextView magmaArtist;
+    private ImageButton magmaBtnFavorite;
+    private ImageButton magmaBtnMore;
+    private KnurledRackKnobView magmaKnobSens;
+    private KnurledRackKnobView magmaKnobRelief;
+    private KnurledRackKnobView magmaKnobBeauty;
+    private HardwareVuGaugeView magmaVuMeter;
+    private KnurledRackKnobView magmaKnobBeast;
+    private View magmaPeakBarL;
+    private KnurledRackKnobView magmaKnobOut;
+    private View magmaPeakBarR;
+    private KnurledRackKnobView magmaKnobPre;
+    private KnurledRackKnobView magmaKnobPost;
+    private KnurledRackKnobView magmaKnobMix;
+    private TextView magmaBtnTx;
+    private TextView magmaBtnTypeAb;
+    private SeekBar magmaSeekBar;
+    private TextView magmaCurrentTime;
+    private TextView magmaTotalTime;
+    private ImageButton magmaBtnShuffle;
+    private ImageButton magmaBtnPrev;
+    private ImageButton magmaBtnPlayPause;
+    private ImageButton magmaBtnNext;
+    private ImageButton magmaBtnRepeat;
 
     // 03 Retro Vinyl views
     private View retroStage;
@@ -205,30 +276,7 @@ public class PlayerUiStyleController {
     private ImageButton liquidBtnNext;
     private ImageButton liquidBtnRepeat;
 
-    // 04 Industrial Steel Hi-Fi Rack views (Module 3)
-    private View industrialStage;
-    private View steelAlbumFrame;
-    private ShapeableImageView steelAlbumArt;
-    private TextView steelTitle;
-    private TextView steelArtist;
-    private TextView steelFormatTag;
-    private TextView steelDurationTag;
-    private ImageButton steelBtnFavorite;
-    private ImageButton steelBtnMore;
-    private NeonWaveformView steelWaveform;
-    private SeekBar steelSeekBar;
-    private TextView steelCurrentTime;
-    private TextView steelBitrateBadge;
-    private TextView steelBtnLyrics;
-    private TextView steelBtnAbLoop;
-    private TextView steelTotalTime;
-    private RotaryKnobView steelKnobGainL;
-    private RotaryKnobView steelKnobGainR;
-    private ImageButton steelBtnShuffle;
-    private ImageButton steelBtnPrev;
-    private ImageButton steelBtnPlayPause;
-    private ImageButton steelBtnNext;
-    private ImageButton steelBtnRepeat;
+
 
     // 00 NeonWave V2 Cyber Deck views
     private View neonWaveV2Stage;
@@ -305,6 +353,17 @@ public class PlayerUiStyleController {
     private SpeakerMetricsView nwv2SpeakerMetricsView;
     private final float[] nwv2SpeakerResponseCurve = new float[48];
     private int lastSyncedSysVolPct = -1;
+    // BIG KNOB drag state: last percent emitted by the knob (for zero-
+    // crossing detection), when the last drag ended (600 ms telemetry
+    // guard), and the single pending release re-sync.
+    private int magentaKnobPrevPercent = -1;
+    private long magentaKnobDragEndedAtMs = 0L;
+    private Runnable magentaKnobReleaseSync;
+    // Amber SPL estimate cache (volume dB + calibration), refreshed ~2 Hz.
+    private long amberSplCacheAtMs = 0L;
+    private float amberSplVolumeDb = Float.NaN;
+    private float amberSplCalibDb = 0f;
+    private boolean amberSplMuted = false;
     private int lastSessionSampleRate = -1;
     private int lastSessionBitDepth = -1;
     private int lastDisplayedBpm = -1;
@@ -329,13 +388,16 @@ public class PlayerUiStyleController {
     private float lastVolumeScale = 1f;
 
     private UiStyleMode currentMode = UiStyleMode.NEON_WAVE_V2;
-    private boolean floatingCollapsed = false;
     private boolean showEqDeck = true;
     private NeonPalette activePalette = NeonPalette.DEFAULT;
     private String currentTrackId = null;
-    private boolean lastSteelMeterPower = true;
-    private boolean lastSteelDiscoClub = false;
-    private boolean chromeAppliedOnce = false;
+    private boolean isPlayingState = false;
+    private boolean lastSignalActive = false;
+    private float lastTruePeakDbtp = -60f;
+    private float lastRmsDbfsShort = -60f;
+    private float lastBassTypeIndex = 0f;
+    private long lastAmberOledUpdateMs = 0L;
+    private long lastProgressRemSec = -1L;
 
     private long lastProgressDurMs = -1L;
     private long lastProgressDurSec = -1L;
@@ -354,7 +416,6 @@ public class PlayerUiStyleController {
         this.fxEngine = fxEngine;
         this.callback = callback;
         this.currentMode = prefs.getActiveStyle();
-        this.floatingCollapsed = prefs.isFloatingMiniCollapsed();
         this.showEqDeck = prefs.isShowEqInCustomStyles();
     }
 
@@ -397,7 +458,6 @@ public class PlayerUiStyleController {
         btnDiscoModeToggle = activity.findViewById(R.id.btn_disco_mode_toggle);
         iconDiscoModeToggle = activity.findViewById(R.id.icon_disco_mode_toggle);
         textDiscoModeToggle = activity.findViewById(R.id.text_disco_mode_toggle);
-        industrialFaderConsole = activity.findViewById(R.id.industrial_fader_console);
         heroBtnShuffle = activity.findViewById(R.id.btn_shuffle);
         heroBtnPrev = activity.findViewById(R.id.btn_prev);
         heroBtnPlayPause = activity.findViewById(R.id.btn_play_pause);
@@ -419,10 +479,11 @@ public class PlayerUiStyleController {
         }
 
         bindNeonWaveV2Views();
-        bindFloatingMiniViews();
+        bindAmberEmberViews();
+        bindMagentaBigKnobViews();
+        bindMagmaTubeRackViews();
         bindRetroVinylViews();
         bindLiquidGlassViews();
-        bindIndustrialSteelViews();
     }
 
     private void bindNeonWaveV2Views() {
@@ -657,6 +718,8 @@ public class PlayerUiStyleController {
                 if (fromUser) {
                     lastSyncedSysVolPct = percent;
                     applySystemVolumePercent(percent);
+                    scheduleVolumeResync(nwv2KnobMasterVol,
+                            nwv2KnobMasterVol::isDragging, nwv2KnobMasterVol::setPercent);
                 }
             });
         }
@@ -826,57 +889,583 @@ public class PlayerUiStyleController {
         syncNeonWaveV2FromEngine();
     }
 
-    private void bindFloatingMiniViews() {
-        floatingStage = activity.findViewById(R.id.floating_player_stage);
-        floatingAlbumArt = activity.findViewById(R.id.floating_album_art);
-        floatingTitle = activity.findViewById(R.id.floating_track_title);
-        if (floatingTitle != null) floatingTitle.setSelected(true);
-        floatingArtist = activity.findViewById(R.id.floating_track_artist);
-        floatingBtnCollapse = activity.findViewById(R.id.floating_btn_collapse);
-        floatingBtnFavorite = activity.findViewById(R.id.floating_btn_favorite);
-        floatingWaveform = activity.findViewById(R.id.floating_waveform_view);
-        if (floatingWaveform != null) {
-            floatingWaveform.setVisualMode(NeonWaveformView.VisualMode.MIRROR_PULSE);
-            floatingWaveform.setOnClickListener(v -> floatingWaveform.cycleVisualMode());
-        }
-        floatingSeekBar = activity.findViewById(R.id.floating_seek_bar);
-        floatingCurrentTime = activity.findViewById(R.id.floating_current_time);
-        floatingTotalTime = activity.findViewById(R.id.floating_total_time);
-        floatingBtnShuffle = activity.findViewById(R.id.floating_btn_shuffle);
-        floatingBtnPrev = activity.findViewById(R.id.floating_btn_prev);
-        floatingBtnPlayPause = activity.findViewById(R.id.floating_btn_play_pause);
-        floatingBtnNext = activity.findViewById(R.id.floating_btn_next);
-        floatingBtnRepeat = activity.findViewById(R.id.floating_btn_repeat);
-        floatingBtnMore = activity.findViewById(R.id.floating_btn_more);
+    private void bindAmberEmberViews() {
+        float d = activity.getResources().getDisplayMetrics().density;
+        amberStage = activity.findViewById(R.id.amber_ember_stage);
+        amberKnobGain = activity.findViewById(R.id.amber_knob_gain);
+        amberKnobComp = activity.findViewById(R.id.amber_knob_comp);
+        amberKnobHpf = activity.findViewById(R.id.amber_knob_hpf);
+        amberKnobWidth = activity.findViewById(R.id.amber_knob_width);
+        amberStatusHz = activity.findViewById(R.id.amber_status_hz);
+        amberStatusDbfs = activity.findViewById(R.id.amber_status_dbfs);
+        amberBtnDspToggle = activity.findViewById(R.id.amber_btn_dsp_toggle);
+        amberRingDial = activity.findViewById(R.id.amber_ring_dial);
+        amberTitle = activity.findViewById(R.id.amber_track_title);
+        if (amberTitle != null) amberTitle.setSelected(true);
+        amberArtist = activity.findViewById(R.id.amber_track_artist);
+        amberMetricTp = activity.findViewById(R.id.amber_metric_tp);
+        amberMetricGr = activity.findViewById(R.id.amber_metric_gr);
+        amberMetricBti = activity.findViewById(R.id.amber_metric_bti);
+        amberSeekBar = activity.findViewById(R.id.amber_seek_bar);
+        amberElapsedTime = activity.findViewById(R.id.amber_elapsed_time);
+        amberRemainingTime = activity.findViewById(R.id.amber_remaining_time);
+        amberCurveGraph = activity.findViewById(R.id.amber_curve_graph);
+        amberReadoutBass = activity.findViewById(R.id.amber_readout_bass);
+        amberReadoutSpl = activity.findViewById(R.id.amber_readout_spl);
+        amberFaderSub = activity.findViewById(R.id.amber_fader_sub);
+        amberFaderAir = activity.findViewById(R.id.amber_fader_air);
+        amberFaderOut = activity.findViewById(R.id.amber_fader_out);
+        amberBtnFavorite = activity.findViewById(R.id.amber_btn_favorite);
+        amberBtnShuffle = activity.findViewById(R.id.amber_btn_shuffle);
+        amberBtnPrev = activity.findViewById(R.id.amber_btn_prev);
+        amberBtnPlayPause = activity.findViewById(R.id.amber_btn_play_pause);
+        amberBtnNext = activity.findViewById(R.id.amber_btn_next);
+        amberBtnRepeat = activity.findViewById(R.id.amber_btn_repeat);
+        amberBtnMore = activity.findViewById(R.id.amber_btn_more);
 
-        miniBarCard = activity.findViewById(R.id.floating_mini_docked_card);
-        miniBarArt = activity.findViewById(R.id.mini_bar_album_art);
-        miniBarTitle = activity.findViewById(R.id.mini_bar_title);
-        miniBarArtist = activity.findViewById(R.id.mini_bar_artist);
-        miniBarBtnExpand = activity.findViewById(R.id.mini_bar_btn_expand);
-        miniBarSeekBar = activity.findViewById(R.id.mini_bar_seek_bar);
-        miniBarCurrentTime = activity.findViewById(R.id.mini_bar_current_time);
-        miniBarTotalTime = activity.findViewById(R.id.mini_bar_total_time);
-        miniBarBtnShuffle = activity.findViewById(R.id.mini_bar_btn_shuffle);
-        miniBarBtnPrev = activity.findViewById(R.id.mini_bar_btn_prev);
-        miniBarBtnPlayPause = activity.findViewById(R.id.mini_bar_btn_play_pause);
-        miniBarBtnNext = activity.findViewById(R.id.mini_bar_btn_next);
-        miniBarBtnRepeat = activity.findViewById(R.id.mini_bar_btn_repeat);
+        if (amberStage != null) {
+            amberStage.setBackground(HardwareFaceplateDrawables.createAmberChassisPlate(d));
+        }
+        if (amberRingDial != null) {
+            amberRingDial.setOnClickListener(v -> callback.onPlayPauseClicked());
+        }
+        if (amberBtnDspToggle != null) {
+            amberBtnDspToggle.setOnClickListener(v -> {
+                if (fxEngine != null) {
+                    fxEngine.setMasterBypass(!fxEngine.isMasterBypass());
+                    syncAmberEmberFromEngine();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
 
-        if (floatingBtnCollapse != null) {
-            floatingBtnCollapse.setOnClickListener(v -> setFloatingCollapsed(true));
+        if (amberKnobGain != null) {
+            amberKnobGain.setNeonWaveStyle(true, 0xFFFF6A1A);
+            amberKnobGain.setKnobLabel("GAIN");
+            amberKnobGain.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    float db = gainPercentToDb(percent);
+                    fxEngine.setGainLDb(db);
+                    fxEngine.setGainRDb(db);
+                    amberKnobGain.setValueTextOverride(formatGainDb(db));
+                    callback.onGainKnobsChanged(fxEngine.getGainLDb(), fxEngine.getGainRDb());
+                }
+            });
         }
-        if (miniBarBtnExpand != null) {
-            miniBarBtnExpand.setOnClickListener(v -> setFloatingCollapsed(false));
+        if (amberKnobComp != null) {
+            amberKnobComp.setNeonWaveStyle(true, 0xFFFFB02E);
+            amberKnobComp.setKnobLabel("COMP");
+            amberKnobComp.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    float ratio = 1.0f + (percent / 100f) * 7.0f;
+                    fxEngine.setCompressorParams(ratio, fxEngine.getCompressorThresholdDb());
+                    amberKnobComp.setValueTextOverride(String.format(Locale.US, "%.1f:1", ratio));
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
         }
+        if (amberKnobHpf != null) {
+            amberKnobHpf.setNeonWaveStyle(true, 0xFFFF6A1A);
+            amberKnobHpf.setKnobLabel("HPF");
+            amberKnobHpf.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    int hz = Math.round(20f + (percent / 100f) * 230f);
+                    fxEngine.setHpfHz(hz);
+                    amberKnobHpf.setValueTextOverride(hz + "Hz");
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (amberKnobWidth != null) {
+            amberKnobWidth.setNeonWaveStyle(true, 0xFFFFB02E);
+            amberKnobWidth.setKnobLabel("WIDTH");
+            amberKnobWidth.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    int wPct = percent * 2;
+                    fxEngine.setStereoWidthPercent(wPct);
+                    amberKnobWidth.setValueTextOverride(wPct + "%");
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+
+        if (amberFaderSub != null) {
+            amberFaderSub.setStyleMode(VerticalHardwareFaderView.STYLE_AMBER_GLOW, 0xFFFF6A1A);
+            amberFaderSub.setLabel("SUB");
+            amberFaderSub.setOnFaderChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setSubHarmonicPercent(percent);
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (amberFaderAir != null) {
+            amberFaderAir.setStyleMode(VerticalHardwareFaderView.STYLE_AMBER_GLOW, 0xFFFFB02E);
+            amberFaderAir.setLabel("AIR");
+            amberFaderAir.setOnFaderChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setAmbientClarityPercent(percent);
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (amberFaderOut != null) {
+            amberFaderOut.setStyleMode(VerticalHardwareFaderView.STYLE_AMBER_GLOW, 0xFFFF8833);
+            amberFaderOut.setLabel("OUT");
+            amberFaderOut.setOnFaderChangedListener((percent, fromUser) -> {
+                if (fromUser) {
+                    lastSyncedSysVolPct = percent;
+                    applySystemVolumePercent(percent);
+                    scheduleVolumeResync(amberFaderOut,
+                            amberFaderOut::isDragging, amberFaderOut::setPercent);
+                }
+            });
+        }
+
         wireCommonButtons(
-                floatingBtnPlayPause, floatingBtnNext, floatingBtnPrev,
-                floatingBtnShuffle, floatingBtnRepeat, floatingBtnFavorite, floatingBtnMore);
+                amberBtnPlayPause, amberBtnNext, amberBtnPrev,
+                amberBtnShuffle, amberBtnRepeat, amberBtnFavorite, amberBtnMore);
+        wireSeekBar(amberSeekBar, amberElapsedTime);
+        syncAmberEmberFromEngine();
+    }
+
+    private void bindMagentaBigKnobViews() {
+        float d = activity.getResources().getDisplayMetrics().density;
+        magentaStage = activity.findViewById(R.id.magenta_deck_stage);
+        magentaTitle = activity.findViewById(R.id.magenta_track_title);
+        if (magentaTitle != null) magentaTitle.setSelected(true);
+        magentaArtist = activity.findViewById(R.id.magenta_track_artist);
+        magentaBtnFavorite = activity.findViewById(R.id.magenta_btn_favorite);
+        magentaBtnMore = activity.findViewById(R.id.magenta_btn_more);
+        magentaBigKnob = activity.findViewById(R.id.magenta_big_knob);
+        magentaKnobGain = activity.findViewById(R.id.magenta_knob_gain);
+        magentaKnobBass = activity.findViewById(R.id.magenta_knob_bass);
+        magentaKnobAir = activity.findViewById(R.id.magenta_knob_air);
+        magentaKnobPan = activity.findViewById(R.id.magenta_knob_pan);
+        magentaKnobWidth = activity.findViewById(R.id.magenta_knob_width);
+        magentaKnobTube = activity.findViewById(R.id.magenta_knob_tube);
+        magentaFaderLimit = activity.findViewById(R.id.magenta_fader_limit);
+        magentaFaderComp = activity.findViewById(R.id.magenta_fader_comp);
+        magentaFaderHpf = activity.findViewById(R.id.magenta_fader_hpf);
+        magentaPadSub = activity.findViewById(R.id.magenta_pad_sub);
+        magentaPadAir = activity.findViewById(R.id.magenta_pad_air);
+        magentaPadMono = activity.findViewById(R.id.magenta_pad_mono);
+        magentaPadMute = activity.findViewById(R.id.magenta_pad_mute);
+        magentaVuGauge = activity.findViewById(R.id.magenta_vu_gauge);
+        magentaRockerEq = activity.findViewById(R.id.magenta_rocker_eq);
+        magentaToggleEqLeft = activity.findViewById(R.id.magenta_toggle_eq_left);
+        magentaToggleEqRight = activity.findViewById(R.id.magenta_toggle_eq_right);
+        magentaRockerTube = activity.findViewById(R.id.magenta_rocker_tube);
+        magentaToggleTubeLeft = activity.findViewById(R.id.magenta_toggle_tube_left);
+        magentaToggleTubeRight = activity.findViewById(R.id.magenta_toggle_tube_right);
+        magentaSeekBar = activity.findViewById(R.id.magenta_seek_bar);
+        magentaCurrentTime = activity.findViewById(R.id.magenta_current_time);
+        magentaTotalTime = activity.findViewById(R.id.magenta_total_time);
+        magentaBtnShuffle = activity.findViewById(R.id.magenta_btn_shuffle);
+        magentaBtnPrev = activity.findViewById(R.id.magenta_btn_prev);
+        magentaBtnPlayPause = activity.findViewById(R.id.magenta_btn_play_pause);
+        magentaBtnNext = activity.findViewById(R.id.magenta_btn_next);
+        magentaBtnRepeat = activity.findViewById(R.id.magenta_btn_repeat);
+
+        if (magentaStage != null) {
+            magentaStage.setBackground(HardwareFaceplateDrawables.createWovenGraphitePlate(d));
+        }
+        if (magentaVuGauge != null) {
+            magentaVuGauge.setStyleMode(HardwareVuGaugeView.STYLE_MAGENTA);
+        }
+        if (magentaBigKnob != null) {
+            magentaBigKnob.setOnVolumeChangedListener(
+                    new MagentaBigKnobView.OnVolumeChangedListener() {
+                        @Override
+                        public void onVolumeChanged(int percent, boolean fromUser) {
+                            if (!fromUser) return;
+                            boolean wasMuted = magentaMuted;
+                            if (magentaMuted && percent > 0) magentaMuted = false;
+                            // No lastSyncedSysVolPct write and no resync
+                            // scheduling during the drag: telemetry must not
+                            // fight the user's hand (see the 600 ms guard in
+                            // updateGlobalSignalTelemetry).
+                            applySystemVolumePercent(percent);
+                            // Pads/rockers only depend on mute/zero state,
+                            // so refresh them only on a zero crossing.
+                            boolean zeroCrossed = (magentaKnobPrevPercent == 0) != (percent == 0)
+                                    || magentaKnobPrevPercent < 0;
+                            magentaKnobPrevPercent = percent;
+                            if (zeroCrossed || wasMuted != magentaMuted) {
+                                updateMagentaPadsAndRockers();
+                            }
+                        }
+
+                        @Override
+                        public void onDragEnded(int percent) {
+                            magentaKnobDragEndedAtMs = SystemClock.uptimeMillis();
+                            magentaKnobPrevPercent = percent;
+                            // Exactly one release re-sync to the real
+                            // quantized system step; a new drag-end replaces
+                            // any still-pending one.
+                            if (magentaKnobReleaseSync != null) {
+                                magentaBigKnob.removeCallbacks(magentaKnobReleaseSync);
+                            }
+                            magentaKnobReleaseSync = () -> {
+                                magentaKnobReleaseSync = null;
+                                if (magentaBigKnob.isDragging()) return;
+                                int realPct = readSystemVolumePercent();
+                                lastSyncedSysVolPct = realPct;
+                                boolean zeroCrossed =
+                                        (magentaKnobPrevPercent == 0) != (realPct == 0);
+                                magentaKnobPrevPercent = realPct;
+                                magentaBigKnob.setPercent(realPct);
+                                if (zeroCrossed) updateMagentaPadsAndRockers();
+                            };
+                            magentaBigKnob.postDelayed(magentaKnobReleaseSync, 350L);
+                        }
+                    });
+        }
+
+        if (magentaKnobGain != null) {
+            magentaKnobGain.setNeonWaveStyle(true, 0xFFE62EE6);
+            magentaKnobGain.setKnobLabel("GAIN");
+            magentaKnobGain.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    float db = gainPercentToDb(percent);
+                    fxEngine.setGainLDb(db);
+                    fxEngine.setGainRDb(db);
+                    magentaKnobGain.setValueTextOverride(formatGainDb(db));
+                    callback.onGainKnobsChanged(fxEngine.getGainLDb(), fxEngine.getGainRDb());
+                }
+            });
+        }
+        if (magentaKnobBass != null) {
+            magentaKnobBass.setNeonWaveStyle(true, 0xFFFF66F4);
+            magentaKnobBass.setKnobLabel("BASS");
+            magentaKnobBass.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setBassBoostPercent(percent * 2);
+                    if (!fxEngine.isEqEnabled()) fxEngine.setEqEnabled(true);
+                    magentaKnobBass.setValueTextOverride(fxEngine.getBassBoostPercent() + "%");
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaKnobAir != null) {
+            magentaKnobAir.setNeonWaveStyle(true, 0xFFE62EE6);
+            magentaKnobAir.setKnobLabel("AIR");
+            magentaKnobAir.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setTrebleClarityDb((percent / 100f) * 12f);
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaKnobPan != null) {
+            magentaKnobPan.setNeonWaveStyle(true, 0xFFFF66F4);
+            magentaKnobPan.setKnobLabel("PAN");
+            magentaKnobPan.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setBalancePercent(Math.round((percent - 50) * 2f));
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaKnobWidth != null) {
+            magentaKnobWidth.setNeonWaveStyle(true, 0xFFE62EE6);
+            magentaKnobWidth.setKnobLabel("WIDTH");
+            magentaKnobWidth.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setStereoWidthPercent(percent * 2);
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaKnobTube != null) {
+            magentaKnobTube.setNeonWaveStyle(true, 0xFFFF66F4);
+            magentaKnobTube.setKnobLabel("TUBE");
+            magentaKnobTube.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setTubeDrivePercent(percent);
+                    fxEngine.setTubeEnabled(percent > 0);
+                    updateMagentaPadsAndRockers();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+
+        if (magentaFaderLimit != null) {
+            magentaFaderLimit.setStyleMode(VerticalHardwareFaderView.STYLE_MAGENTA_RAIL, 0xFFE62EE6);
+            magentaFaderLimit.setLabel("LIMIT");
+            magentaFaderLimit.setOnFaderChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setLimiterCeilingDb(-(percent / 100f) * 12f);
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaFaderComp != null) {
+            magentaFaderComp.setStyleMode(VerticalHardwareFaderView.STYLE_MAGENTA_RAIL, 0xFFFF66F4);
+            magentaFaderComp.setLabel("COMP");
+            magentaFaderComp.setOnFaderChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    float ratio = 1.0f + (percent / 100f) * 7.0f;
+                    fxEngine.setCompressorParams(ratio, fxEngine.getCompressorThresholdDb());
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaFaderHpf != null) {
+            magentaFaderHpf.setStyleMode(VerticalHardwareFaderView.STYLE_MAGENTA_RAIL, 0xFFE62EE6);
+            magentaFaderHpf.setLabel("HPF");
+            magentaFaderHpf.setOnFaderChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    int hz = Math.round(20f + (percent / 100f) * 230f);
+                    fxEngine.setHpfHz(hz);
+                    magentaFaderHpf.setValueOverride(hz + "Hz");
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+
+        if (magentaPadSub != null) {
+            magentaPadSub.setOnClickListener(v -> {
+                if (fxEngine != null) {
+                    fxEngine.setSubHarmonicPercent(fxEngine.getSubHarmonicPercent() > 10 ? 0 : 65);
+                    updateMagentaPadsAndRockers();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaPadAir != null) {
+            magentaPadAir.setOnClickListener(v -> {
+                if (fxEngine != null) {
+                    fxEngine.setAmbientClarityPercent(fxEngine.getAmbientClarityPercent() > 10 ? 0 : 65);
+                    updateMagentaPadsAndRockers();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaPadMono != null) {
+            magentaPadMono.setOnClickListener(v -> {
+                if (fxEngine != null) {
+                    fxEngine.setBassMonoMakerEnabled(!fxEngine.isBassMonoMakerEnabled());
+                    updateMagentaPadsAndRockers();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaPadMute != null) {
+            magentaPadMute.setOnClickListener(v -> {
+                if (!magentaMuted) {
+                    int cur = readSystemVolumePercent();
+                    if (cur > 0) magentaPreMuteVolumePct = cur;
+                    magentaMuted = true;
+                    applySystemVolumePercent(0);
+                    magentaKnobPrevPercent = 0;
+                    if (magentaBigKnob != null) magentaBigKnob.setPercent(0);
+                } else {
+                    magentaMuted = false;
+                    int restore = Math.max(15, magentaPreMuteVolumePct);
+                    applySystemVolumePercent(restore);
+                    magentaKnobPrevPercent = restore;
+                    if (magentaBigKnob != null) magentaBigKnob.setPercent(restore);
+                }
+                updateMagentaPadsAndRockers();
+            });
+        }
+        if (magentaRockerEq != null) {
+            magentaRockerEq.setOnClickListener(v -> {
+                if (fxEngine != null) {
+                    fxEngine.setEqEnabled(!fxEngine.isEqEnabled());
+                    updateMagentaPadsAndRockers();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magentaRockerTube != null) {
+            magentaRockerTube.setOnClickListener(v -> {
+                if (fxEngine != null) {
+                    fxEngine.setTubeEnabled(!fxEngine.isTubeEnabled());
+                    updateMagentaPadsAndRockers();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+
         wireCommonButtons(
-                miniBarBtnPlayPause, miniBarBtnNext, miniBarBtnPrev,
-                miniBarBtnShuffle, miniBarBtnRepeat, null, null);
-        wireSeekBar(floatingSeekBar, floatingCurrentTime);
-        wireSeekBar(miniBarSeekBar, miniBarCurrentTime);
+                magentaBtnPlayPause, magentaBtnNext, magentaBtnPrev,
+                magentaBtnShuffle, magentaBtnRepeat, magentaBtnFavorite, magentaBtnMore);
+        wireSeekBar(magentaSeekBar, magentaCurrentTime);
+        syncMagentaDeckFromEngine();
+    }
+
+    private void bindMagmaTubeRackViews() {
+        float d = activity.getResources().getDisplayMetrics().density;
+        magmaStage = activity.findViewById(R.id.magma_rack_stage);
+        magmaTitle = activity.findViewById(R.id.magma_track_title);
+        if (magmaTitle != null) magmaTitle.setSelected(true);
+        magmaArtist = activity.findViewById(R.id.magma_track_artist);
+        magmaBtnFavorite = activity.findViewById(R.id.magma_btn_favorite);
+        magmaBtnMore = activity.findViewById(R.id.magma_btn_more);
+        magmaKnobSens = activity.findViewById(R.id.magma_knob_sens);
+        magmaKnobRelief = activity.findViewById(R.id.magma_knob_relief);
+        magmaKnobBeauty = activity.findViewById(R.id.magma_knob_beauty);
+        magmaVuMeter = activity.findViewById(R.id.magma_vu_meter);
+        magmaKnobBeast = activity.findViewById(R.id.magma_knob_beast);
+        magmaPeakBarL = activity.findViewById(R.id.magma_peak_bar_l);
+        magmaKnobOut = activity.findViewById(R.id.magma_knob_out);
+        magmaPeakBarR = activity.findViewById(R.id.magma_peak_bar_r);
+        magmaKnobPre = activity.findViewById(R.id.magma_knob_pre);
+        magmaKnobPost = activity.findViewById(R.id.magma_knob_post);
+        magmaKnobMix = activity.findViewById(R.id.magma_knob_mix);
+        magmaBtnTx = activity.findViewById(R.id.magma_btn_tx);
+        magmaBtnTypeAb = activity.findViewById(R.id.magma_btn_type_ab);
+        magmaSeekBar = activity.findViewById(R.id.magma_seek_bar);
+        magmaCurrentTime = activity.findViewById(R.id.magma_current_time);
+        magmaTotalTime = activity.findViewById(R.id.magma_total_time);
+        magmaBtnShuffle = activity.findViewById(R.id.magma_btn_shuffle);
+        magmaBtnPrev = activity.findViewById(R.id.magma_btn_prev);
+        magmaBtnPlayPause = activity.findViewById(R.id.magma_btn_play_pause);
+        magmaBtnNext = activity.findViewById(R.id.magma_btn_next);
+        magmaBtnRepeat = activity.findViewById(R.id.magma_btn_repeat);
+
+        if (magmaStage != null) {
+            magmaStage.setBackground(HardwareFaceplateDrawables.createBrushedMagmaSteelPlate(d));
+        }
+        if (magmaVuMeter != null) {
+            magmaVuMeter.setStyleMode(HardwareVuGaugeView.STYLE_AMBER_TUBE);
+        }
+
+        if (magmaKnobSens != null) {
+            magmaKnobSens.setKnobLabel("SENSITIVITY");
+            magmaKnobSens.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    float threshDb = -30f + (percent / 100f) * 30f;
+                    fxEngine.setCompressorParams(fxEngine.getCompressorRatio(), threshDb);
+                    magmaKnobSens.setValueTextOverride(String.format(Locale.US, "%.0fdB", threshDb));
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magmaKnobRelief != null) {
+            magmaKnobRelief.setKnobLabel("BASS RELIEF");
+            magmaKnobRelief.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    int hz = Math.round(20f + (percent / 100f) * 230f);
+                    fxEngine.setHpfHz(hz);
+                    magmaKnobRelief.setValueTextOverride(hz + "Hz");
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magmaKnobBeauty != null) {
+            magmaKnobBeauty.setLargeStyle(true);
+            magmaKnobBeauty.setKnobLabel("BEAUTY");
+            magmaKnobBeauty.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setTapeWarmthPercent(percent);
+                    magmaKnobBeauty.setValueTextOverride(percent + "%");
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magmaKnobBeast != null) {
+            magmaKnobBeast.setLargeStyle(true);
+            magmaKnobBeast.setKnobLabel("BEAST");
+            magmaKnobBeast.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setTubeDrivePercent(percent);
+                    fxEngine.setTubeEnabled(percent > 0);
+                    magmaKnobBeast.setValueTextOverride(percent + "%");
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magmaKnobPre != null) {
+            magmaKnobPre.setKnobLabel("PRE");
+            magmaKnobPre.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    float db = gainPercentToDb(percent);
+                    fxEngine.setGainLDb(db);
+                    fxEngine.setGainRDb(db);
+                    magmaKnobPre.setValueTextOverride(formatGainDb(db));
+                    callback.onGainKnobsChanged(fxEngine.getGainLDb(), fxEngine.getGainRDb());
+                }
+            });
+        }
+        if (magmaKnobPost != null) {
+            magmaKnobPost.setKnobLabel("POST");
+            magmaKnobPost.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    float db = (percent / 100f) * 12f;
+                    fxEngine.setTrebleClarityDb(db);
+                    magmaKnobPost.setValueTextOverride(String.format(Locale.US, "+%.1f", db));
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magmaKnobMix != null) {
+            magmaKnobMix.setKnobLabel("MIX");
+            magmaKnobMix.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser && fxEngine != null) {
+                    fxEngine.setReverbEnabled(percent > 0);
+                    fxEngine.setReverbParams(
+                            fxEngine.getReverbRoomPercent(),
+                            fxEngine.getReverbDampPercent(),
+                            percent);
+                    magmaKnobMix.setValueTextOverride(percent + "%");
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magmaKnobOut != null) {
+            magmaKnobOut.setKnobLabel("OUT");
+            magmaKnobOut.setOnKnobChangedListener((percent, fromUser) -> {
+                if (fromUser) {
+                    lastSyncedSysVolPct = percent;
+                    applySystemVolumePercent(percent);
+                    magmaKnobOut.setValueTextOverride(percent + "%");
+                    scheduleVolumeResync(magmaKnobOut, magmaKnobOut::isDragging,
+                            pct -> {
+                                magmaKnobOut.setPercent(pct);
+                                magmaKnobOut.setValueTextOverride(pct + "%");
+                            });
+                }
+            });
+        }
+        if (magmaBtnTx != null) {
+            magmaBtnTx.setOnClickListener(v -> {
+                if (fxEngine != null) {
+                    fxEngine.setHeadphoneCrossfeedEnabled(!fxEngine.isHeadphoneCrossfeedEnabled());
+                    updateMagmaSwitches();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+        }
+        if (magmaBtnTypeAb != null) {
+            magmaBtnTypeAb.setOnClickListener(v -> {
+                if (fxEngine != null) {
+                    int nextSlot = fxEngine.getActiveSnapshotSlot() == 0 ? 1 : 0;
+                    fxEngine.switchToSnapshot(nextSlot);
+                    syncMagmaRackFromEngine();
+                    callback.onFxStateChangedFromCustomStage();
+                }
+            });
+            magmaBtnTypeAb.setOnLongClickListener(v -> {
+                if (fxEngine != null) {
+                    fxEngine.saveSnapshot(fxEngine.getActiveSnapshotSlot());
+                    android.widget.Toast.makeText(
+                            activity,
+                            activity.getString(R.string.toast_snapshot_saved,
+                                    fxEngine.getActiveSnapshotSlot() == 0 ? "A" : "B"),
+                            android.widget.Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            });
+        }
+
+        wireCommonButtons(
+                magmaBtnPlayPause, magmaBtnNext, magmaBtnPrev,
+                magmaBtnShuffle, magmaBtnRepeat, magmaBtnFavorite, magmaBtnMore);
+        wireSeekBar(magmaSeekBar, magmaCurrentTime);
+        syncMagmaRackFromEngine();
     }
 
     private void bindRetroVinylViews() {
@@ -913,7 +1502,12 @@ public class PlayerUiStyleController {
             retroKnobVolume.setKnobLabel("VOLUME");
             retroKnobVolume.setPercent(readSystemVolumePercent());
             retroKnobVolume.setOnKnobChangedListener((percent, fromUser) -> {
-                if (fromUser) applySystemVolumePercent(percent);
+                if (fromUser) {
+                    lastSyncedSysVolPct = percent;
+                    applySystemVolumePercent(percent);
+                    scheduleVolumeResync(retroKnobVolume,
+                            retroKnobVolume::isDragging, retroKnobVolume::setPercent);
+                }
             });
         }
         if (retroKnobBass != null) {
@@ -965,115 +1559,7 @@ public class PlayerUiStyleController {
         wireSeekBar(liquidSeekBar, liquidCurrentTime);
     }
 
-    private void bindIndustrialSteelViews() {
-        float d = activity.getResources().getDisplayMetrics().density;
-        industrialStage = activity.findViewById(R.id.industrial_steel_stage);
-        steelAlbumFrame = activity.findViewById(R.id.steel_album_frame);
-        steelAlbumArt = activity.findViewById(R.id.steel_album_art);
-        steelTitle = activity.findViewById(R.id.steel_track_title);
-        if (steelTitle != null) steelTitle.setSelected(true);
-        steelArtist = activity.findViewById(R.id.steel_track_artist);
-        steelFormatTag = activity.findViewById(R.id.steel_format_tag);
-        steelDurationTag = activity.findViewById(R.id.steel_duration_tag);
-        steelBtnFavorite = activity.findViewById(R.id.steel_btn_favorite);
-        steelBtnMore = activity.findViewById(R.id.steel_btn_more);
-        steelWaveform = activity.findViewById(R.id.steel_waveform_view);
-        steelSeekBar = activity.findViewById(R.id.steel_seek_bar);
-        steelCurrentTime = activity.findViewById(R.id.steel_current_time);
-        steelBitrateBadge = activity.findViewById(R.id.steel_bitrate_badge);
-        steelBtnLyrics = activity.findViewById(R.id.steel_btn_lyrics);
-        steelBtnAbLoop = activity.findViewById(R.id.steel_btn_ab_loop);
-        steelTotalTime = activity.findViewById(R.id.steel_total_time);
-        steelKnobGainL = activity.findViewById(R.id.steel_knob_gain_l);
-        steelKnobGainR = activity.findViewById(R.id.steel_knob_gain_r);
-        steelBtnShuffle = activity.findViewById(R.id.steel_btn_shuffle);
-        steelBtnPrev = activity.findViewById(R.id.steel_btn_prev);
-        steelBtnPlayPause = activity.findViewById(R.id.steel_btn_play_pause);
-        steelBtnNext = activity.findViewById(R.id.steel_btn_next);
-        steelBtnRepeat = activity.findViewById(R.id.steel_btn_repeat);
 
-        if (industrialStage != null) {
-            industrialStage.setBackground(SteelHardwareDrawables.createRackPlate(d, 10f, true));
-        }
-        if (steelAlbumFrame != null) {
-            steelAlbumFrame.setBackground(SteelHardwareDrawables.createRivetedAlbumFrame(d));
-        }
-        if (steelFormatTag != null) steelFormatTag.setBackground(SteelHardwareDrawables.createRecessedSlotPill(d, 5f));
-        if (steelDurationTag != null) steelDurationTag.setBackground(SteelHardwareDrawables.createRecessedSlotPill(d, 5f));
-        if (steelCurrentTime != null) steelCurrentTime.setBackground(SteelHardwareDrawables.createRecessedSlotPill(d, 5f));
-        if (steelBitrateBadge != null) steelBitrateBadge.setBackground(SteelHardwareDrawables.createRecessedSlotPill(d, 5f));
-        if (steelBtnLyrics != null) {
-            steelBtnLyrics.setBackground(SteelHardwareDrawables.createRecessedSlotPill(d, 5f));
-            steelBtnLyrics.setOnClickListener(v -> callback.onLyricsClicked());
-        }
-        if (steelBtnAbLoop != null) {
-            steelBtnAbLoop.setBackground(SteelHardwareDrawables.createRecessedSlotPill(d, 5f));
-            steelBtnAbLoop.setOnClickListener(v -> callback.onAbLoopClicked());
-        }
-        if (steelTotalTime != null) steelTotalTime.setBackground(SteelHardwareDrawables.createRecessedSlotPill(d, 5f));
-
-        if (steelWaveform != null) {
-            steelWaveform.setThemeSkin(UiStyleMode.INDUSTRIAL_STEEL);
-            steelWaveform.setVisualMode(NeonWaveformView.VisualMode.SPECTRUM_WAVE);
-            steelWaveform.setOnClickListener(v -> steelWaveform.cycleVisualMode());
-        }
-
-        if (steelBtnPrev != null) {
-            steelBtnPrev.setBackground(SteelHardwareDrawables.createCircularMetalButton(
-                    d, 0xFF93C5FD, 0xFF3B82F6, 0xFF1E40AF, 0xFFDBEAFE, 0xFF1E3A8A));
-            steelBtnPrev.setColorFilter(0xFF0A1322);
-        }
-        if (steelBtnPlayPause != null) {
-            steelBtnPlayPause.setBackground(SteelHardwareDrawables.createAmberPlayDome(d));
-            steelBtnPlayPause.setColorFilter(0xFF3D2206);
-        }
-        if (steelBtnNext != null) {
-            steelBtnNext.setBackground(SteelHardwareDrawables.createCircularMetalButton(
-                    d, 0xFFD9AE7E, 0xFF8C6239, 0xFF47301A, 0xFFF3D5B5, 0xFF291A0C));
-            steelBtnNext.setColorFilter(0xFF1A1109);
-        }
-        if (steelBtnShuffle != null) {
-            steelBtnShuffle.setBackground(SteelHardwareDrawables.createCircularMetalButton(
-                    d, 0xFF373D47, 0xFF20242B, 0xFF111418, 0xFF6B7280, 0xFF080A0D));
-        }
-        if (steelBtnRepeat != null) {
-            steelBtnRepeat.setBackground(SteelHardwareDrawables.createCircularMetalButton(
-                    d, 0xFF373D47, 0xFF20242B, 0xFF111418, 0xFF6B7280, 0xFF080A0D));
-        }
-
-        wireCommonButtons(
-                steelBtnPlayPause, steelBtnNext, steelBtnPrev,
-                steelBtnShuffle, steelBtnRepeat, steelBtnFavorite, steelBtnMore);
-        wireSeekBar(steelSeekBar, steelCurrentTime);
-
-        if (steelKnobGainL != null) {
-            steelKnobGainL.setSteelHardwareStyle(true);
-            steelKnobGainL.setShowPercentText(true);
-            steelKnobGainL.setKnobLabel("GAIN L");
-            steelKnobGainL.setOnKnobChangedListener((percent, fromUser) -> {
-                if (fromUser && fxEngine != null) {
-                    float db = gainPercentToDb(percent);
-                    fxEngine.setGainLDb(db);
-                    steelKnobGainL.setValueTextOverride(formatGainDb(db));
-                    callback.onGainKnobsChanged(fxEngine.getGainLDb(), fxEngine.getGainRDb());
-                }
-            });
-        }
-        if (steelKnobGainR != null) {
-            steelKnobGainR.setSteelHardwareStyle(true);
-            steelKnobGainR.setShowPercentText(true);
-            steelKnobGainR.setKnobLabel("GAIN R");
-            steelKnobGainR.setOnKnobChangedListener((percent, fromUser) -> {
-                if (fromUser && fxEngine != null) {
-                    float db = gainPercentToDb(percent);
-                    fxEngine.setGainRDb(db);
-                    steelKnobGainR.setValueTextOverride(formatGainDb(db));
-                    callback.onGainKnobsChanged(fxEngine.getGainLDb(), fxEngine.getGainRDb());
-                }
-            });
-        }
-        syncSteelGainKnobs();
-    }
 
     private void wireCommonButtons(
             @Nullable View playPause,
@@ -1119,21 +1605,8 @@ public class PlayerUiStyleController {
         return currentMode;
     }
 
-    public boolean isFloatingCollapsed() {
-        return floatingCollapsed;
-    }
-
     public boolean isShowEqDeck() {
         return showEqDeck;
-    }
-
-    public void setFloatingCollapsed(boolean collapsed) {
-        this.floatingCollapsed = collapsed;
-        prefs.setFloatingMiniCollapsed(collapsed);
-        if (currentMode == UiStyleMode.FLOATING_MINI) {
-            updateStageVisibility();
-        }
-        callback.onFloatingCollapsedChanged(collapsed);
     }
 
     public void setShowEqDeck(boolean show) {
@@ -1143,17 +1616,18 @@ public class PlayerUiStyleController {
     }
 
     public void applyMode(UiStyleMode mode, boolean persist) {
-        this.currentMode = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        this.currentMode = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (persist) {
             prefs.setActiveStyle(this.currentMode);
         }
         lastProgressDurMs = -1L;
         lastProgressDurSec = -1L;
         lastProgressPosSec = -1L;
+        lastProgressRemSec = -1L;
         updateStageVisibility();
         applyChromeStyling();
         syncRetroKnobsFromSystemAndFx();
-        syncSteelGainKnobs();
+        syncHardwareStageKnobs();
         syncNeonWaveV2FromEngine();
     }
 
@@ -1171,13 +1645,14 @@ public class PlayerUiStyleController {
         if (heroPlayerCard != null) {
             heroPlayerCard.setVisibility(currentMode.usesHeroPlayerStage() ? View.VISIBLE : View.GONE);
         }
-        if (floatingStage != null) {
-            floatingStage.setVisibility(
-                    currentMode == UiStyleMode.FLOATING_MINI && !floatingCollapsed ? View.VISIBLE : View.GONE);
+        if (amberStage != null) {
+            amberStage.setVisibility(currentMode == UiStyleMode.AMBER_EMBER ? View.VISIBLE : View.GONE);
         }
-        if (miniBarCard != null) {
-            miniBarCard.setVisibility(
-                    currentMode == UiStyleMode.FLOATING_MINI && floatingCollapsed ? View.VISIBLE : View.GONE);
+        if (magentaStage != null) {
+            magentaStage.setVisibility(currentMode == UiStyleMode.MAGENTA_BIG_KNOB ? View.VISIBLE : View.GONE);
+        }
+        if (magmaStage != null) {
+            magmaStage.setVisibility(currentMode == UiStyleMode.MAGMA_TUBE_RACK ? View.VISIBLE : View.GONE);
         }
         if (retroStage != null) {
             retroStage.setVisibility(currentMode == UiStyleMode.RETRO_VINYL ? View.VISIBLE : View.GONE);
@@ -1185,28 +1660,17 @@ public class PlayerUiStyleController {
         if (liquidStage != null) {
             liquidStage.setVisibility(currentMode == UiStyleMode.LIQUID_GLASS ? View.VISIBLE : View.GONE);
         }
-        if (industrialStage != null) {
-            industrialStage.setVisibility(currentMode == UiStyleMode.INDUSTRIAL_STEEL ? View.VISIBLE : View.GONE);
-        }
-        if (industrialFaderConsole != null) {
-            industrialFaderConsole.setVisibility(currentMode == UiStyleMode.INDUSTRIAL_STEEL ? View.VISIBLE : View.GONE);
-        }
 
         boolean eqVisible = !isNeonV2 && (currentMode.usesHeroPlayerStage() || showEqDeck);
         if (cardEqPresets != null) cardEqPresets.setVisibility(eqVisible ? View.VISIBLE : View.GONE);
         if (cardAudioFrequency != null) cardAudioFrequency.setVisibility(eqVisible ? View.VISIBLE : View.GONE);
 
-        // Add extra bottom padding on scroll container when Floating Mini Bar is docked at bottom
         if (rootScroll != null) {
-            float d = activity.getResources().getDisplayMetrics().density;
-            int extraBottom = (currentMode == UiStyleMode.FLOATING_MINI && floatingCollapsed)
-                    ? Math.round(168 * d)
-                    : 0;
             rootScroll.setPadding(
                     rootScroll.getPaddingLeft(),
                     rootScroll.getPaddingTop(),
                     rootScroll.getPaddingRight(),
-                    extraBottom
+                    0
             );
         }
         placeWarningLampsInActiveStage();
@@ -1215,13 +1679,10 @@ public class PlayerUiStyleController {
 
     /**
      * One SignalWarningLampsView for every main playback theme: reparented
-     * into the active stage (NeonWave V2 / Floating expanded / Retro /
-     * Liquid / Industrial) so آمن/متوسط/خطر is visible without scrolling past
-     * the stage; hero themes (Cosmic/Power3D/RedHell/Cyberpunk/Studio/
-     * Luxury/DarkMinimal) keep the global slot directly under the hero card.
-     * Floating collapsed mini-bar is a compact dock: inserting 96dp lamps
-     * would break it, so lamps stay in the global slot in the scroll content
-     * (visible above the dock) as the documented alternative.
+     * into the active stage (NeonWave V2 / Amber Ember / Magenta Deck /
+     * Magma Rack / Retro / Liquid) so آمن/متوسط/خطر is visible without
+     * scrolling past the stage; hero themes keep the global slot directly
+     * under the hero card.
      */
     private void placeWarningLampsInActiveStage() {
         if (signalWarningLampsView == null || lampsHomeParent == null) return;
@@ -1229,12 +1690,11 @@ public class PlayerUiStyleController {
         int insertIndex = 1;
         switch (currentMode) {
             case NEON_WAVE_V2: stage = neonWaveV2Stage; insertIndex = 1; break;
-            case FLOATING_MINI:
-                if (!floatingCollapsed) { stage = floatingStage; insertIndex = 2; }
-                break;
+            case AMBER_EMBER: stage = amberStage; insertIndex = 1; break;
+            case MAGENTA_BIG_KNOB: stage = magentaStage; insertIndex = 1; break;
+            case MAGMA_TUBE_RACK: stage = magmaStage; insertIndex = 1; break;
             case RETRO_VINYL: stage = retroStage; insertIndex = 1; break;
             case LIQUID_GLASS: stage = liquidStage; insertIndex = 1; break;
-            case INDUSTRIAL_STEEL: stage = industrialStage; insertIndex = 2; break;
             default: break;
         }
         ViewGroup target = (stage instanceof ViewGroup) ? (ViewGroup) stage : lampsHomeParent;
@@ -1289,12 +1749,6 @@ public class PlayerUiStyleController {
 
         if (trackAdapter != null) trackAdapter.setUiStyleMode(currentMode);
         if (presetAdapter != null) presetAdapter.setUiStyleMode(currentMode);
-
-        // Reset Industrial Steel rack plate & circular disc chrome when switching to any other skin
-        if (currentMode != UiStyleMode.INDUSTRIAL_STEEL && chromeAppliedOnce) {
-            resetTopRackChromeForNonSteel(density);
-        }
-        chromeAppliedOnce = true;
 
         if (currentMode == UiStyleMode.RETRO_VINYL) {
             if (rootScroll != null) {
@@ -1407,18 +1861,15 @@ public class PlayerUiStyleController {
                     : activePalette;
             int headerTitleColor;
             int secondaryColor;
-            if (currentMode == UiStyleMode.INDUSTRIAL_STEEL) {
-                headerTitleColor = 0xFFE6C882;
-                secondaryColor = 0xFFD1D5DB;
-            } else if (currentMode == UiStyleMode.RED_HELL) {
-                headerTitleColor = 0xFFFFEDD5;
-                secondaryColor = 0xFFFDBA74;
-            } else if (currentMode == UiStyleMode.STUDIO_MASTER) {
-                headerTitleColor = 0xFFF8FAFC;
-                secondaryColor = 0xFFCBD5E1;
-            } else if (currentMode == UiStyleMode.LUXURY_GOLD) {
-                headerTitleColor = 0xFFF5D061;
-                secondaryColor = 0xFFE5C158;
+            if (currentMode == UiStyleMode.AMBER_EMBER) {
+                headerTitleColor = 0xFFFFE5D0;
+                secondaryColor = 0xFFFF9240;
+            } else if (currentMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+                headerTitleColor = 0xFFFAF3FA;
+                secondaryColor = 0xFFFF66F4;
+            } else if (currentMode == UiStyleMode.MAGMA_TUBE_RACK) {
+                headerTitleColor = 0xFFF1F4F8;
+                secondaryColor = 0xFFFFB347;
             } else if (currentMode == UiStyleMode.DARK_MINIMAL) {
                 headerTitleColor = 0xFFFFFFFF;
                 secondaryColor = 0xFF94A3B8;
@@ -1437,8 +1888,7 @@ public class PlayerUiStyleController {
                     headerAppTitle.setText(R.string.app_name);
                     headerAppTitle.getPaint().setShader(null);
                     headerAppTitle.setTextColor(headerTitleColor);
-                    headerAppTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP,
-                            currentMode == UiStyleMode.INDUSTRIAL_STEEL ? 17.5f : 20f);
+                    headerAppTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
                     headerAppTitle.invalidate();
                 }
             }
@@ -1452,14 +1902,7 @@ public class PlayerUiStyleController {
             if (nwv2Emblem3d != null) {
                 nwv2Emblem3d.setPaletteColors(0xFF00F5FF, 0xFF8B5CF6, 0xFFFF4FD8, false);
             }
-            if (currentMode == UiStyleMode.INDUSTRIAL_STEEL) {
-                if (badgeBrandSubtitle != null) badgeBrandSubtitle.setText(R.string.brand_subtitle);
-                applyIndustrialRackChrome(density, headerTitleColor);
-                if (boxSubBassDrive != null) {
-                    boxSubBassDrive.setBackground(SteelHardwareDrawables.createRecessedSlotPill(density, 12f));
-                }
-                if (heroBtnPlayPause != null) heroBtnPlayPause.setTag(null);
-            } else if (currentMode.is3dGlassStyle()) {
+            if (currentMode.is3dGlassStyle()) {
                 if (badgeBrandSubtitle != null) {
                     if (currentMode == UiStyleMode.POWER_3D) {
                         badgeBrandSubtitle.setText("ALL-FORMAT AUDIO ENGINE");
@@ -1527,16 +1970,13 @@ public class PlayerUiStyleController {
             if (sectionEqPresetsTitle != null) sectionEqPresetsTitle.setTextColor(headerTitleColor);
             if (sectionAudioFreqTitle != null) sectionAudioFreqTitle.setTextColor(headerTitleColor);
             if (sectionUpNextTitle != null) {
-                sectionUpNextTitle.setText(currentMode == UiStyleMode.FLOATING_MINI
-                        ? R.string.section_music_queue : R.string.section_up_next);
+                sectionUpNextTitle.setText(R.string.section_up_next);
                 sectionUpNextTitle.setTextColor(headerTitleColor);
             }
             if (iconEqPresets != null) iconEqPresets.setColorFilter(effectivePalette.primaryNeon);
             if (iconUpNext != null) iconUpNext.setColorFilter(effectivePalette.secondaryNeon);
             if (btnSortTracks != null) {
-                if (currentMode == UiStyleMode.INDUSTRIAL_STEEL) {
-                    btnSortTracks.setBackground(SteelHardwareDrawables.createRecessedSlotPill(density, 6f));
-                } else if (currentMode.is3dGlassStyle()) {
+                if (currentMode.is3dGlassStyle()) {
                     btnSortTracks.setBackgroundResource(R.drawable.bg_neon_3d_pill);
                 } else {
                     btnSortTracks.setBackgroundResource(R.drawable.bg_pill_badge);
@@ -1546,7 +1986,7 @@ public class PlayerUiStyleController {
             if (btnToggleSearch != null) btnToggleSearch.setColorFilter(secondaryColor);
 
             if (signalWarningLampsView != null) {
-                signalWarningLampsView.setSkinMode(currentMode == UiStyleMode.INDUSTRIAL_STEEL
+                signalWarningLampsView.setSkinMode(currentMode == UiStyleMode.MAGMA_TUBE_RACK
                         ? SignalWarningLampsView.SKIN_STEEL
                         : SignalWarningLampsView.SKIN_DARK);
             }
@@ -1588,135 +2028,7 @@ public class PlayerUiStyleController {
         }
     }
 
-    private void applyIndustrialRackChrome(float d, int titleColor) {
-        if (headerRackPlate != null) {
-            headerRackPlate.setBackground(SteelHardwareDrawables.createRackPlate(d, 10f, true));
-            headerRackPlate.setPadding(Math.round(11 * d), Math.round(9 * d), Math.round(11 * d), Math.round(9 * d));
-            setBottomMarginPx(headerRackPlate, Math.round(7 * d));
-        }
-        if (meterRackPlate != null) {
-            meterRackPlate.setBackground(SteelHardwareDrawables.createRackPlate(d, 10f, true));
-            meterRackPlate.setPadding(Math.round(10 * d), Math.round(9 * d), Math.round(10 * d), Math.round(9 * d));
-            setBottomMarginPx(meterRackPlate, Math.round(8 * d));
-        }
-        if (badgeBrandSubtitle != null) {
-            badgeBrandSubtitle.setBackground(SteelHardwareDrawables.createRecessedSlotPill(d, 6f));
-            badgeBrandSubtitle.setTextColor(0xFFCBD5E1);
-            badgeBrandSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 7.3f);
-            badgeBrandSubtitle.setPadding(Math.round(6 * d), Math.round(2 * d), Math.round(6 * d), Math.round(2 * d));
-        }
-        if (btnUiStyle != null) {
-            btnUiStyle.setBackground(SteelHardwareDrawables.createNameplateButton(d, false));
-        }
-        if (iconUiStyle != null) iconUiStyle.setColorFilter(0xFFF59E0B);
-        if (textUiStyleLabel != null) textUiStyleLabel.setTextColor(0xFFF3EFE6);
 
-        styleHeaderCircularDisc(btnYoutubeMusic, d, 0xFFEF4444);
-        styleHeaderCircularDisc(btnDriveMode, d, 0xFFE2E8F0);
-        styleHeaderCircularDisc(btnPickFiles, d, 0xFFFDE68A);
-        styleHeaderCircularDisc(btnRescan, d, 0xFFCBD5E1);
-
-        updateIndustrialMeterChrome(lastSteelMeterPower, lastSteelDiscoClub);
-    }
-
-    private void styleHeaderCircularDisc(@Nullable ImageButton btn, float d, int iconTint) {
-        if (btn == null) return;
-        btn.setBackground(SteelHardwareDrawables.createCircularMetalButton(
-                d, 0xFF474E59, 0xFF272C33, 0xFF14171C, 0xFF7B848E, 0xFF0A0C0F));
-        btn.setColorFilter(iconTint);
-    }
-
-    public void updateIndustrialMeterChrome(boolean enabled, boolean isDiscoClub) {
-        this.lastSteelMeterPower = enabled;
-        this.lastSteelDiscoClub = isDiscoClub;
-        if (currentMode != UiStyleMode.INDUSTRIAL_STEEL) return;
-        float d = activity.getResources().getDisplayMetrics().density;
-
-        if (btnMeterPower != null) {
-            btnMeterPower.setBackground(SteelHardwareDrawables.createNameplateButton(d, false));
-            btnMeterPower.setAlpha(enabled ? 1.0f : 0.78f);
-        }
-        if (iconMeterPower != null) {
-            iconMeterPower.clearColorFilter();
-            iconMeterPower.setImageDrawable(SteelHardwareDrawables.createSapphireLedJewel(d, enabled));
-        }
-        if (textMeterPower != null) {
-            textMeterPower.setTextColor(enabled ? 0xFFF8FAFC : 0xFF94A3B8);
-        }
-        if (btnMeterSwitch != null) {
-            btnMeterSwitch.setBackground(SteelHardwareDrawables.createNameplateButton(d, false));
-            btnMeterSwitch.setAlpha(enabled ? 1.0f : 0.78f);
-        }
-        if (iconMeterSwitch != null) {
-            iconMeterSwitch.setColorFilter(0xFF94A3B8);
-        }
-        if (textMeterSwitch != null) {
-            textMeterSwitch.setTextColor(0xFFF1F5F9);
-        }
-        if (btnDiscoModeToggle != null) {
-            btnDiscoModeToggle.setBackground(SteelHardwareDrawables.createNameplateButton(d, true));
-            btnDiscoModeToggle.setAlpha(isDiscoClub ? 1.0f : 0.92f);
-        }
-        if (iconDiscoModeToggle != null) {
-            iconDiscoModeToggle.setColorFilter(0xFF2B1605);
-        }
-        if (textDiscoModeToggle != null) {
-            textDiscoModeToggle.setTextColor(0xFF1E1004);
-        }
-    }
-
-    private void resetTopRackChromeForNonSteel(float d) {
-        if (headerRackPlate != null) {
-            headerRackPlate.setBackground(null);
-            headerRackPlate.setPadding(0, 0, 0, 0);
-            setBottomMarginPx(headerRackPlate, Math.round(12 * d));
-        }
-        if (meterRackPlate != null) {
-            meterRackPlate.setBackground(null);
-            meterRackPlate.setPadding(0, 0, 0, 0);
-            setBottomMarginPx(meterRackPlate, 0);
-        }
-        if (badgeBrandSubtitle != null) {
-            badgeBrandSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
-            badgeBrandSubtitle.setPadding(Math.round(8 * d), Math.round(2 * d), Math.round(8 * d), Math.round(2 * d));
-        }
-        if (iconMeterPower != null) {
-            iconMeterPower.setImageResource(R.drawable.ic_meter_power);
-        }
-        resetSelectableBackground(btnYoutubeMusic);
-        resetSelectableBackground(btnDriveMode);
-        resetSelectableBackground(btnPickFiles);
-        resetSelectableBackground(btnRescan);
-        resetSelectableBackground(btnToggleSearch);
-        resetSelectableBackground(heroBtnShuffle);
-        resetSelectableBackground(heroBtnPrev);
-        resetSelectableBackground(heroBtnNext);
-        resetSelectableBackground(heroBtnRepeat);
-        resetSelectableBackground(heroBtnFavorite);
-        resetSelectableBackground(heroBtnMoreOptions);
-        if (boxSubBassDrive != null) {
-            boxSubBassDrive.setBackgroundResource(R.drawable.bg_pill_badge);
-        }
-    }
-
-    private void resetSelectableBackground(@Nullable View v) {
-        if (v == null) return;
-        TypedValue tv = new TypedValue();
-        if (activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true)) {
-            v.setBackgroundResource(tv.resourceId);
-        } else {
-            v.setBackground(null);
-        }
-    }
-
-    private static void setBottomMarginPx(@Nullable View v, int bottomPx) {
-        if (v == null || !(v.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
-        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
-        if (lp.bottomMargin != bottomPx) {
-            lp.bottomMargin = bottomPx;
-            v.setLayoutParams(lp);
-        }
-    }
 
     private void styleSharedSubCard(@Nullable View card, int drawableRes) {
         if (card == null) return;
@@ -1736,38 +2048,18 @@ public class PlayerUiStyleController {
         DynamicThemeRenderer.applySubCard(cardEqPresets, activePalette, density, currentMode);
         DynamicThemeRenderer.applySubCard(cardAudioFrequency, activePalette, density, currentMode);
         DynamicThemeRenderer.applySubCard(cardUpNext, activePalette, density, currentMode);
-        if (currentMode != UiStyleMode.INDUSTRIAL_STEEL) {
-            if (currentMode == UiStyleMode.POWER_3D) {
-                if (badgeBrandSubtitle != null) badgeBrandSubtitle.setTextColor(0xFF9AA4B2);
-                if (btnPickFiles != null) btnPickFiles.setColorFilter(0xFF35E0FF);
-            } else {
-                DynamicThemeRenderer.applySubtitlePill(activity, badgeBrandSubtitle, activePalette);
-                if (btnPickFiles != null) btnPickFiles.setColorFilter(activePalette.secondaryNeon);
-            }
+        if (currentMode == UiStyleMode.POWER_3D) {
+            if (badgeBrandSubtitle != null) badgeBrandSubtitle.setTextColor(0xFF9AA4B2);
+            if (btnPickFiles != null) btnPickFiles.setColorFilter(0xFF35E0FF);
+        } else {
+            DynamicThemeRenderer.applySubtitlePill(activity, badgeBrandSubtitle, activePalette);
+            if (btnPickFiles != null) btnPickFiles.setColorFilter(activePalette.secondaryNeon);
         }
         DynamicThemeRenderer.applyAccentTextColor(badgeEqMode, activePalette.secondaryNeon);
         if (iconUiStyle != null) {
             iconUiStyle.setColorFilter(currentMode == UiStyleMode.POWER_3D
                     ? activePalette.primaryNeon
                     : activePalette.secondaryNeon);
-        }
-
-        if (currentMode == UiStyleMode.FLOATING_MINI) {
-            if (floatingWaveform != null) {
-                floatingWaveform.setPaletteColors(
-                        activePalette.primaryNeon, activePalette.secondaryNeon, activePalette.tertiaryGlow);
-            }
-            if (floatingSeekBar != null) {
-                DynamicThemeRenderer.applySeekBarColors(floatingSeekBar, activePalette);
-            }
-            if (floatingBtnPlayPause != null) {
-                DynamicThemeRenderer.applyPlayButton(floatingBtnPlayPause, activePalette, density, currentMode);
-            }
-        }
-        if (currentMode == UiStyleMode.INDUSTRIAL_STEEL && steelWaveform != null) {
-            steelWaveform.setThemeSkin(UiStyleMode.INDUSTRIAL_STEEL);
-            steelWaveform.setPaletteColors(
-                    activePalette.primaryNeon, activePalette.secondaryNeon, activePalette.tertiaryGlow);
         }
         if (equalizerView != null) {
             equalizerView.setPaletteColors(
@@ -1807,59 +2099,43 @@ public class PlayerUiStyleController {
             String fmt = track.getFormat();
             nwv2FormatBadge.setText(fmt != null && !fmt.isEmpty() ? fmt : track.getQualityBadgeText());
         }
-        if (floatingTitle != null) floatingTitle.setText(track.getTitle());
-        if (floatingArtist != null) floatingArtist.setText(track.getArtist());
-        if (miniBarTitle != null) miniBarTitle.setText(track.getTitle());
-        if (miniBarArtist != null) miniBarArtist.setText(track.getArtist());
+        if (amberTitle != null) amberTitle.setText(track.getTitle());
+        if (amberArtist != null) amberArtist.setText(track.getArtist());
+        if (magentaTitle != null) magentaTitle.setText(track.getTitle());
+        if (magentaArtist != null) magentaArtist.setText(track.getArtist());
+        if (magmaTitle != null) magmaTitle.setText(track.getTitle());
+        if (magmaArtist != null) magmaArtist.setText(track.getArtist());
         if (retroTitle != null) retroTitle.setText(track.getTitle());
         if (retroArtist != null) retroArtist.setText(track.getArtist());
         if (liquidTitle != null) liquidTitle.setText(track.getTitle());
         if (liquidArtist != null) liquidArtist.setText(track.getArtist());
-        if (steelTitle != null) steelTitle.setText(track.getTitle());
-        if (steelArtist != null) steelArtist.setText(track.getArtist());
-        updateSteelTrackMetadata(track);
 
         if (track.getDurationMs() > 0) {
             String totalStr = TimeFormatter.formatDuration(track.getDurationMs());
             int max = (int) track.getDurationMs();
             setSeekMaxAndTotal(nwv2SeekBar, nwv2TotalTime, max, totalStr);
-            setSeekMaxAndTotal(floatingSeekBar, floatingTotalTime, max, totalStr);
-            setSeekMaxAndTotal(miniBarSeekBar, miniBarTotalTime, max, totalStr);
+            setSeekMaxAndTotal(amberSeekBar, null, max, totalStr);
+            if (amberRemainingTime != null) amberRemainingTime.setText("-" + totalStr);
+            setSeekMaxAndTotal(magentaSeekBar, magentaTotalTime, max, totalStr);
+            setSeekMaxAndTotal(magmaSeekBar, magmaTotalTime, max, totalStr);
             setSeekMaxAndTotal(retroSeekBar, retroTotalTime, max, totalStr);
             setSeekMaxAndTotal(liquidSeekBar, liquidTotalTime, max, totalStr);
-            setSeekMaxAndTotal(steelSeekBar, steelTotalTime, max, totalStr);
             lastProgressDurMs = track.getDurationMs();
             lastProgressDurSec = track.getDurationMs() / 1000L;
         }
         lastProgressPosSec = -1L;
+        lastProgressRemSec = -1L;
 
         updateFavoriteUi(track.isFavorite());
         setDefaultArt();
         loadNeighborArtForLiquidStack(track, displayedTracks);
     }
 
-    public void updateSteelTrackMetadata(@Nullable Track track) {
-        if (track == null) return;
-        if (steelFormatTag != null) {
-            String fmt = track.getFormat();
-            steelFormatTag.setText(fmt != null && !fmt.isEmpty() ? fmt : track.getQualityBadgeText());
-        }
-        if (steelDurationTag != null) {
-            steelDurationTag.setText(TimeFormatter.formatDuration(Math.max(0L, track.getDurationMs())));
-        }
-        if (steelBitrateBadge != null) {
-            steelBitrateBadge.setText(track.getBitrateBadgeText());
-        }
-    }
-
     public void onActiveAlbumBitmapLoaded(String trackId, @Nullable Bitmap bitmap) {
         if (currentTrackId == null || !currentTrackId.equals(trackId)) return;
         if (bitmap != null && !bitmap.isRecycled()) {
             if (nwv2AlbumArt != null) nwv2AlbumArt.setImageBitmap(bitmap);
-            if (floatingAlbumArt != null) floatingAlbumArt.setImageBitmap(bitmap);
-            if (miniBarArt != null) miniBarArt.setImageBitmap(bitmap);
             if (liquidArtCenter != null) liquidArtCenter.setImageBitmap(bitmap);
-            if (steelAlbumArt != null) steelAlbumArt.setImageBitmap(bitmap);
             if (retroVinylView != null) retroVinylView.setAlbumBitmap(bitmap);
         } else {
             setDefaultArt();
@@ -1868,10 +2144,7 @@ public class PlayerUiStyleController {
 
     private void setDefaultArt() {
         if (nwv2AlbumArt != null) nwv2AlbumArt.setImageResource(R.drawable.img_default_album_art);
-        if (floatingAlbumArt != null) floatingAlbumArt.setImageResource(R.drawable.img_default_album_art);
-        if (miniBarArt != null) miniBarArt.setImageResource(R.drawable.img_default_album_art);
         if (liquidArtCenter != null) liquidArtCenter.setImageResource(R.drawable.img_default_album_art);
-        if (steelAlbumArt != null) steelAlbumArt.setImageResource(R.drawable.img_default_album_art);
         if (retroVinylView != null) retroVinylView.setAlbumBitmap(null);
     }
 
@@ -1908,13 +2181,14 @@ public class PlayerUiStyleController {
     }
 
     public void updatePlayingState(boolean playing) {
+        this.isPlayingState = playing;
         int iconRes = playing ? R.drawable.ic_pause : R.drawable.ic_play;
         if (nwv2BtnPlayPause != null) nwv2BtnPlayPause.setImageResource(iconRes);
-        if (floatingBtnPlayPause != null) floatingBtnPlayPause.setImageResource(iconRes);
-        if (miniBarBtnPlayPause != null) miniBarBtnPlayPause.setImageResource(iconRes);
+        if (amberBtnPlayPause != null) amberBtnPlayPause.setImageResource(iconRes);
+        if (magentaBtnPlayPause != null) magentaBtnPlayPause.setImageResource(iconRes);
+        if (magmaBtnPlayPause != null) magmaBtnPlayPause.setImageResource(iconRes);
         if (retroBtnPlayPause != null) retroBtnPlayPause.setImageResource(iconRes);
         if (liquidBtnPlayPause != null) liquidBtnPlayPause.setImageResource(iconRes);
-        if (steelBtnPlayPause != null) steelBtnPlayPause.setImageResource(iconRes);
 
         if (nwv2Waveform != null) nwv2Waveform.setPlaying(playing);
         if (nwv2VuL != null) nwv2VuL.setPlaying(playing);
@@ -1931,20 +2205,26 @@ public class PlayerUiStyleController {
         if (nwv2LayersWave != null) nwv2LayersWave.setPlaying(playing);
         if (nwv2SpeakerMetricsView != null) nwv2SpeakerMetricsView.setPlaying(playing);
 
-        if (floatingWaveform != null) floatingWaveform.setPlaying(playing);
-        if (steelWaveform != null) steelWaveform.setPlaying(playing);
+        if (amberRingDial != null) amberRingDial.setPlaying(playing);
+        if (amberCurveGraph != null) amberCurveGraph.setPlaying(playing);
+        if (magentaBigKnob != null) magentaBigKnob.setPlaying(playing);
+        if (magentaVuGauge != null) magentaVuGauge.setPlaying(playing);
+        if (magmaVuMeter != null) magmaVuMeter.setPlaying(playing);
         if (retroVinylView != null) retroVinylView.setPlaying(playing);
         if (retroDigitalMeter != null) retroDigitalMeter.setPlaying(playing);
         if (signalWarningLampsView != null) signalWarningLampsView.setPlaying(playing);
         if (headerEmblem3d != null) headerEmblem3d.setPlaying(playing);
         if (nwv2Emblem3d != null) nwv2Emblem3d.setPlaying(playing);
+        if (!playing) {
+            clearAmberIdleReadouts();
+            if (magmaPeakBarL != null) magmaPeakBarL.setAlpha(0.28f);
+            if (magmaPeakBarR != null) magmaPeakBarR.setAlpha(0.28f);
+        }
     }
 
     public void setTargetVisualFps(int fps) {
         if (nwv2Waveform != null) nwv2Waveform.setTargetFps(fps);
         if (nwv2SpeakerMetricsView != null) nwv2SpeakerMetricsView.setTargetFps(fps);
-        if (floatingWaveform != null) floatingWaveform.setTargetFps(fps);
-        if (steelWaveform != null) steelWaveform.setTargetFps(fps);
         if (retroVinylView != null) retroVinylView.setTargetFps(fps);
         if (retroDigitalMeter != null) retroDigitalMeter.setTargetFps(fps);
     }
@@ -1960,8 +2240,10 @@ public class PlayerUiStyleController {
         if (nwv2BassLedStrip != null) nwv2BassLedStrip.setExternallyDriven60fps(external);
         if (nwv2BassWarnEq != null) nwv2BassWarnEq.setExternallyDriven60fps(external);
         if (nwv2SpeakerMetricsView != null) nwv2SpeakerMetricsView.setExternallyDriven60fps(external);
-        if (floatingWaveform != null) floatingWaveform.setExternallyDriven60fps(external);
-        if (steelWaveform != null) steelWaveform.setExternallyDriven60fps(external);
+        if (amberRingDial != null) amberRingDial.setExternallyDriven60fps(external);
+        if (amberCurveGraph != null) amberCurveGraph.setExternallyDriven60fps(external);
+        if (magentaVuGauge != null) magentaVuGauge.setExternallyDriven60fps(external);
+        if (magmaVuMeter != null) magmaVuMeter.setExternallyDriven60fps(external);
         if (retroVinylView != null) retroVinylView.setExternallyDriven60fps(external);
         if (retroDigitalMeter != null) retroDigitalMeter.setExternallyDriven60fps(external);
         if (signalWarningLampsView != null) signalWarningLampsView.setExternallyDriven60fps(external);
@@ -1995,10 +2277,17 @@ public class PlayerUiStyleController {
                 }
                 nwv2SpeakerMetricsView.stepUnifiedRenderFrame(nowMs);
             }
-        } else if (currentMode == UiStyleMode.FLOATING_MINI) {
-            if (floatingWaveform != null) floatingWaveform.stepUnifiedRenderFrame();
-        } else if (currentMode == UiStyleMode.INDUSTRIAL_STEEL) {
-            if (steelWaveform != null) steelWaveform.stepUnifiedRenderFrame();
+        } else if (currentMode == UiStyleMode.AMBER_EMBER) {
+            if (amberRingDial != null) amberRingDial.stepUnifiedRenderFrame();
+            if (amberCurveGraph != null) amberCurveGraph.stepUnifiedRenderFrame();
+            if (nowMs - lastAmberOledUpdateMs >= 100L) {
+                lastAmberOledUpdateMs = nowMs;
+                refreshAmberOledTelemetry();
+            }
+        } else if (currentMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+            if (magentaVuGauge != null) magentaVuGauge.stepUnifiedRenderFrame();
+        } else if (currentMode == UiStyleMode.MAGMA_TUBE_RACK) {
+            if (magmaVuMeter != null) magmaVuMeter.stepUnifiedRenderFrame();
         } else if (currentMode == UiStyleMode.RETRO_VINYL) {
             if (retroVinylView != null) retroVinylView.stepUnifiedRenderFrame();
             if (retroDigitalMeter != null) retroDigitalMeter.stepUnifiedRenderFrame();
@@ -2009,11 +2298,14 @@ public class PlayerUiStyleController {
         if (nwv2Waveform != null && currentMode == UiStyleMode.NEON_WAVE_V2) {
             nwv2Waveform.updateStereoWaveform(bars, energy, bassEnergy);
         }
-        if (floatingWaveform != null && currentMode == UiStyleMode.FLOATING_MINI) {
-            floatingWaveform.updateStereoWaveform(bars, energy, bassEnergy);
-        }
-        if (steelWaveform != null && currentMode == UiStyleMode.INDUSTRIAL_STEEL) {
-            steelWaveform.updateStereoWaveform(bars, energy, bassEnergy);
+        if (currentMode == UiStyleMode.AMBER_EMBER) {
+            if (amberRingDial != null) amberRingDial.setBassEnergy(bassEnergy);
+            if (amberCurveGraph != null) {
+                amberCurveGraph.updateSpectrum(bars);
+                if (fxEngine != null) amberCurveGraph.setEqBandsDb(fxEngine.getUiBandGainsDb());
+            }
+        } else if (currentMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+            if (magentaBigKnob != null) magentaBigKnob.setBassEnergy(bassEnergy);
         }
     }
 
@@ -2026,6 +2318,10 @@ public class PlayerUiStyleController {
     public void updateWarningLamps(float truePeakHoldDbtp, float rmsDbfsShort,
                                    boolean clipDetected, boolean signalActive,
                                    int bassType, float bassTypeIndex) {
+        this.lastTruePeakDbtp = truePeakHoldDbtp;
+        this.lastRmsDbfsShort = rmsDbfsShort;
+        this.lastSignalActive = signalActive;
+        this.lastBassTypeIndex = bassTypeIndex;
         if (signalWarningLampsView != null) {
             signalWarningLampsView.updateTruePeakLevels(
                     truePeakHoldDbtp, rmsDbfsShort, clipDetected, signalActive);
@@ -2054,11 +2350,47 @@ public class PlayerUiStyleController {
             float masterVuDb,
             boolean clipActive) {
         // Retro meter: each channel from its own VU travel; the numeric
-        // readout is the true stereo-RMS VU (rmsDbfsShort + 10.5), never
+        // readout is the true stereo-RMS VU (rmsDbfsShort + 18), never
         // max(L,R) copied as a fake master.
         if (retroDigitalMeter != null && currentMode == UiStyleMode.RETRO_VINYL) {
             retroDigitalMeter.updateDigitalTelemetry(
                     leftLevel, rightLevel, bassEnergy, masterVuDb, bassDb, clipActive);
+        }
+        if (currentMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+            if (magentaVuGauge != null) {
+                magentaVuGauge.updateVuDb(masterVuDb, lastSignalActive && isPlayingState);
+            }
+            if (fxEngine != null && magentaBigKnob != null
+                    && !magentaBigKnob.isDragging()
+                    && SystemClock.uptimeMillis() - magentaKnobDragEndedAtMs >= 600L) {
+                // 600 ms post-drag guard: the single release re-sync owns
+                // the knob right after a drag; telemetry (and the
+                // lastSyncedSysVolPct write) must not override it.
+                int volPct = Math.max(0, Math.min(100, Math.round(fxEngine.getLatestOutputVolumeScale() * 100f)));
+                if (Math.abs(volPct - lastSyncedSysVolPct) >= 3) {
+                    lastSyncedSysVolPct = volPct;
+                    magentaKnobPrevPercent = volPct;
+                    magentaBigKnob.setPercent(volPct);
+                }
+            }
+        } else if (currentMode == UiStyleMode.MAGMA_TUBE_RACK) {
+            boolean active = lastSignalActive && isPlayingState;
+            if (magmaVuMeter != null) {
+                magmaVuMeter.updateVuDb(masterVuDb, active);
+            }
+            float normL = active ? Math.max(0.28f, Math.min(1f, leftLevel * 1.15f)) : 0.25f;
+            float normR = active ? Math.max(0.28f, Math.min(1f, rightLevel * 1.15f)) : 0.25f;
+            if (clipActive) { normL = 1f; normR = 1f; }
+            if (magmaPeakBarL != null) magmaPeakBarL.setAlpha(normL);
+            if (magmaPeakBarR != null) magmaPeakBarR.setAlpha(normR);
+            if (fxEngine != null && magmaKnobOut != null) {
+                int volPct = Math.max(0, Math.min(100, Math.round(fxEngine.getLatestOutputVolumeScale() * 100f)));
+                if (Math.abs(volPct - lastSyncedSysVolPct) >= 3) {
+                    lastSyncedSysVolPct = volPct;
+                    magmaKnobOut.setPercent(volPct);
+                    magmaKnobOut.setValueTextOverride(volPct + "%");
+                }
+            }
         }
         if (headerEmblem3d != null && currentMode != UiStyleMode.NEON_WAVE_V2) {
             headerEmblem3d.setBassEnergy(bassEnergy);
@@ -2349,18 +2681,27 @@ public class PlayerUiStyleController {
 
         if (currentMode == UiStyleMode.NEON_WAVE_V2) {
             updateSeekPair(nwv2SeekBar, nwv2CurrentTime, nwv2TotalTime, pos, max, updateMax, posStr, durStr);
-        } else if (currentMode == UiStyleMode.FLOATING_MINI) {
-            if (floatingCollapsed) {
-                updateSeekPair(miniBarSeekBar, miniBarCurrentTime, miniBarTotalTime, pos, max, updateMax, posStr, durStr);
-            } else {
-                updateSeekPair(floatingSeekBar, floatingCurrentTime, floatingTotalTime, pos, max, updateMax, posStr, durStr);
+        } else if (currentMode == UiStyleMode.AMBER_EMBER) {
+            updateSeekPair(amberSeekBar, amberElapsedTime, null, pos, max, updateMax, posStr, null);
+            if (amberRingDial != null && durationMs > 0) {
+                amberRingDial.setProgressFraction(Math.max(0f, Math.min(1f, (float) positionMs / (float) durationMs)));
             }
+            if (amberRemainingTime != null && durationMs > 0) {
+                long remMs = Math.max(0L, durationMs - positionMs);
+                long remSec = remMs / 1000L;
+                if (remSec != lastProgressRemSec) {
+                    lastProgressRemSec = remSec;
+                    amberRemainingTime.setText("-" + TimeFormatter.formatDuration(remMs));
+                }
+            }
+        } else if (currentMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+            updateSeekPair(magentaSeekBar, magentaCurrentTime, magentaTotalTime, pos, max, updateMax, posStr, durStr);
+        } else if (currentMode == UiStyleMode.MAGMA_TUBE_RACK) {
+            updateSeekPair(magmaSeekBar, magmaCurrentTime, magmaTotalTime, pos, max, updateMax, posStr, durStr);
         } else if (currentMode == UiStyleMode.RETRO_VINYL) {
             updateSeekPair(retroSeekBar, retroCurrentTime, retroTotalTime, pos, max, updateMax, posStr, durStr);
         } else if (currentMode == UiStyleMode.LIQUID_GLASS) {
             updateSeekPair(liquidSeekBar, liquidCurrentTime, liquidTotalTime, pos, max, updateMax, posStr, durStr);
-        } else if (currentMode == UiStyleMode.INDUSTRIAL_STEEL) {
-            updateSeekPair(steelSeekBar, steelCurrentTime, steelTotalTime, pos, max, updateMax, posStr, durStr);
         }
     }
 
@@ -2370,13 +2711,20 @@ public class PlayerUiStyleController {
             nwv2BtnFavorite.setImageResource(res);
             nwv2BtnFavorite.setColorFilter(isFavorite ? 0xFFFF4FD8 : 0xFF9AA4B2);
         }
-        if (floatingBtnFavorite != null) floatingBtnFavorite.setImageResource(res);
+        if (amberBtnFavorite != null) {
+            amberBtnFavorite.setImageResource(res);
+            amberBtnFavorite.setColorFilter(isFavorite ? 0xFFFF6A1A : 0xFF9AA0AA);
+        }
+        if (magentaBtnFavorite != null) {
+            magentaBtnFavorite.setImageResource(res);
+            magentaBtnFavorite.setColorFilter(isFavorite ? 0xFFFF66F4 : 0xFFC59EC5);
+        }
+        if (magmaBtnFavorite != null) {
+            magmaBtnFavorite.setImageResource(res);
+            magmaBtnFavorite.setColorFilter(isFavorite ? 0xFFD92B2B : 0xFF9AA6B8);
+        }
         if (retroBtnFavorite != null) retroBtnFavorite.setImageResource(res);
         if (liquidBtnFavorite != null) liquidBtnFavorite.setImageResource(res);
-        if (steelBtnFavorite != null) {
-            steelBtnFavorite.setImageResource(res);
-            steelBtnFavorite.setColorFilter(isFavorite ? 0xFFF59E0B : 0xFFCBD5E1);
-        }
     }
 
     public void updateAbLoopUi(long loopStartMs, long loopEndMs) {
@@ -2394,39 +2742,26 @@ public class PlayerUiStyleController {
                 nwv2BtnAbLoop.setTextColor(0xFF9AA4B2);
             }
         }
-        if (steelBtnAbLoop == null) return;
-        if (loopStartMs >= 0L && loopEndMs > loopStartMs) {
-            steelBtnAbLoop.setText("A⇄B");
-            steelBtnAbLoop.setTextColor(0xFFF59E0B);
-        } else if (loopStartMs >= 0L) {
-            steelBtnAbLoop.setText("A:" + TimeFormatter.formatDuration(loopStartMs));
-            steelBtnAbLoop.setTextColor(0xFFFBBF24);
-        } else {
-            steelBtnAbLoop.setText(R.string.badge_ab_loop);
-            steelBtnAbLoop.setTextColor(0xFFFDE68A);
-        }
     }
 
     public void updateShuffleAndRepeatUi(boolean shuffleOn, int repeatMode) {
         if (nwv2BtnShuffle != null) {
             nwv2BtnShuffle.setColorFilter(shuffleOn ? 0xFF35E0FF : 0xFF9AA4B2);
         }
-        // Floating Mini
-        if (floatingBtnShuffle != null) {
-            floatingBtnShuffle.setColorFilter(shuffleOn
-                    ? activePalette.secondaryNeon : ContextCompat.getColor(activity, R.color.text_secondary));
+        if (amberBtnShuffle != null) {
+            amberBtnShuffle.setColorFilter(shuffleOn ? 0xFFFF6A1A : 0xFF9AA0AA);
         }
-        if (miniBarBtnShuffle != null) {
-            miniBarBtnShuffle.setColorFilter(shuffleOn ? 0xFF7C3AED : 0xFF64748B);
+        if (magentaBtnShuffle != null) {
+            magentaBtnShuffle.setColorFilter(shuffleOn ? 0xFFFF66F4 : 0xFFB89BB8);
+        }
+        if (magmaBtnShuffle != null) {
+            magmaBtnShuffle.setColorFilter(shuffleOn ? 0xFFFFB347 : 0xFF9AA6B8);
         }
         if (retroBtnShuffle != null) {
             retroBtnShuffle.setColorFilter(shuffleOn ? 0xFFC25216 : 0xFF8C6B4B);
         }
         if (liquidBtnShuffle != null) {
             liquidBtnShuffle.setColorFilter(shuffleOn ? 0xFF7C3AED : 0xFF475569);
-        }
-        if (steelBtnShuffle != null) {
-            steelBtnShuffle.setColorFilter(shuffleOn ? 0xFFF59E0B : 0xFF94A3B8);
         }
 
         int repeatIcon = repeatMode == Player.REPEAT_MODE_ONE ? R.drawable.ic_repeat_one : R.drawable.ic_repeat;
@@ -2440,15 +2775,17 @@ public class PlayerUiStyleController {
                     ? (repeatMode == Player.REPEAT_MODE_ONE ? 0xFFFF4FD8 : 0xFF35E0FF)
                     : 0xFF9AA4B2);
         }
-        if (floatingBtnRepeat != null) {
-            if (iconChanged) floatingBtnRepeat.setImageResource(repeatIcon);
-            floatingBtnRepeat.setColorFilter(repeatActive
-                    ? (repeatMode == Player.REPEAT_MODE_ONE ? activePalette.primaryNeon : activePalette.secondaryNeon)
-                    : ContextCompat.getColor(activity, R.color.text_secondary));
+        if (amberBtnRepeat != null) {
+            if (iconChanged) amberBtnRepeat.setImageResource(repeatIcon);
+            amberBtnRepeat.setColorFilter(repeatActive ? 0xFFFFB02E : 0xFF9AA0AA);
         }
-        if (miniBarBtnRepeat != null) {
-            if (iconChanged) miniBarBtnRepeat.setImageResource(repeatIcon);
-            miniBarBtnRepeat.setColorFilter(repeatActive ? 0xFF7C3AED : 0xFF64748B);
+        if (magentaBtnRepeat != null) {
+            if (iconChanged) magentaBtnRepeat.setImageResource(repeatIcon);
+            magentaBtnRepeat.setColorFilter(repeatActive ? 0xFFFF66F4 : 0xFFB89BB8);
+        }
+        if (magmaBtnRepeat != null) {
+            if (iconChanged) magmaBtnRepeat.setImageResource(repeatIcon);
+            magmaBtnRepeat.setColorFilter(repeatActive ? 0xFFFFB347 : 0xFF9AA6B8);
         }
         if (retroBtnRepeat != null) {
             if (iconChanged) retroBtnRepeat.setImageResource(repeatIcon);
@@ -2457,10 +2794,6 @@ public class PlayerUiStyleController {
         if (liquidBtnRepeat != null) {
             if (iconChanged) liquidBtnRepeat.setImageResource(repeatIcon);
             liquidBtnRepeat.setColorFilter(repeatActive ? 0xFF7C3AED : 0xFF475569);
-        }
-        if (steelBtnRepeat != null) {
-            if (iconChanged) steelBtnRepeat.setImageResource(repeatIcon);
-            steelBtnRepeat.setColorFilter(repeatActive ? 0xFFF59E0B : 0xFF94A3B8);
         }
     }
 
@@ -2473,15 +2806,276 @@ public class PlayerUiStyleController {
         if (retroKnobTreble != null) retroKnobTreble.setPercent(readTreblePercentFromEq());
     }
 
-    public void syncSteelGainKnobs() {
-        if (fxEngine == null) return;
-        if (steelKnobGainL != null) {
-            steelKnobGainL.setPercent(gainDbToPercent(fxEngine.getGainLDb()));
-            steelKnobGainL.setValueTextOverride(formatGainDb(fxEngine.getGainLDb()));
+    public void syncHardwareStageKnobs() {
+        syncAmberEmberFromEngine();
+        syncMagentaDeckFromEngine();
+        syncMagmaRackFromEngine();
+    }
+
+    private void clearAmberIdleReadouts() {
+        if (amberStatusHz != null) amberStatusHz.setText("-- Hz");
+        if (amberStatusDbfs != null) amberStatusDbfs.setText("-- dB");
+        if (amberMetricTp != null) amberMetricTp.setText("-- dBTP");
+        if (amberMetricGr != null) amberMetricGr.setText("-- dB");
+        if (amberMetricBti != null) amberMetricBti.setText("--");
+        if (amberReadoutBass != null) amberReadoutBass.setText("--");
+        if (amberReadoutSpl != null) amberReadoutSpl.setText("--");
+    }
+
+    private void refreshAmberOledTelemetry() {
+        if (fxEngine == null || !isPlayingState || !lastSignalActive) {
+            clearAmberIdleReadouts();
+            return;
         }
-        if (steelKnobGainR != null) {
-            steelKnobGainR.setPercent(gainDbToPercent(fxEngine.getGainRDb()));
-            steelKnobGainR.setValueTextOverride(formatGainDb(fxEngine.getGainRDb()));
+        float hz = fxEngine.getLatestDominantFreqHz();
+        if (amberStatusHz != null) {
+            amberStatusHz.setText(hz > 15f ? String.format(Locale.US, "%.0f Hz", hz) : "-- Hz");
+        }
+        if (amberStatusDbfs != null) {
+            amberStatusDbfs.setText(String.format(Locale.US, "%.1f dB", lastRmsDbfsShort));
+        }
+        if (amberMetricTp != null) {
+            amberMetricTp.setText(String.format(Locale.US, "%.1f dBTP", lastTruePeakDbtp));
+        }
+        if (amberMetricGr != null) {
+            amberMetricGr.setText(String.format(Locale.US, "%.1f dB", liveLimiterGrDb));
+        }
+        if (amberMetricBti != null) {
+            amberMetricBti.setText(String.format(Locale.US, "%.2f", lastBassTypeIndex));
+        }
+        if (amberReadoutBass != null) {
+            int bp = fxEngine.getLatestBassPowerPercent();
+            amberReadoutBass.setText(String.valueOf(Math.max(0, Math.min(100, bp))));
+        }
+        if (amberReadoutSpl != null) {
+            // Same declared estimate as the OUTPUT lamp / SpeakerMetrics:
+            // SPL_EST = 105 + rmsDbfs + volumeDb + calibDb, where 105 dB is
+            // the reference at 0 dBFS RMS, volumeDb is the real route
+            // attenuation and calibDb the user's SPL calibration offset.
+            // (Was rms + 96, which disagreed with every other readout.)
+            float rmsDbfs = fxEngine.getLatestSplDbfs50ms();
+            refreshAmberSplCache();
+            if (amberSplMuted || Float.isNaN(amberSplVolumeDb)) {
+                amberReadoutSpl.setText("--");
+            } else {
+                float splEst = 105f + rmsDbfs + amberSplVolumeDb + amberSplCalibDb;
+                int splRounded = Math.max(0, Math.min(125, Math.round(splEst)));
+                amberReadoutSpl.setText(String.valueOf(splRounded));
+            }
+        }
+    }
+
+    /** Caches route volume dB + SPL calibration for the Amber SPL readout. */
+    private void refreshAmberSplCache() {
+        long now = SystemClock.uptimeMillis();
+        if (amberSplCacheAtMs != 0L && now - amberSplCacheAtMs < 500L) return;
+        amberSplCacheAtMs = now;
+        amberSplVolumeDb = Float.NaN;
+        amberSplMuted = false;
+        try {
+            float calib = activity.getSharedPreferences(
+                    "neon_pro_hearing_safety", Context.MODE_PRIVATE)
+                    .getFloat("spl_calibration_offset_db", 0f);
+            amberSplCalibDb = Float.isFinite(calib)
+                    ? Math.max(-30f, Math.min(30f, calib)) : 0f;
+        } catch (Throwable ignored) {
+            amberSplCalibDb = 0f;
+        }
+        try {
+            AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (max <= 0) return;
+            if (cur <= 0) {
+                amberSplMuted = true;
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                int deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+                for (AudioDeviceInfo dev : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                    int t = dev.getType();
+                    if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || t == AudioDeviceInfo.TYPE_BLE_HEADSET
+                            || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) {
+                        deviceType = t;
+                        break;
+                    }
+                    if (t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                            || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                        deviceType = t;
+                    }
+                }
+                float db = am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, cur, deviceType);
+                if (Float.isFinite(db) && db <= 0.5f && db >= -80f) {
+                    amberSplVolumeDb = db;
+                }
+            }
+            if (Float.isNaN(amberSplVolumeDb)) {
+                // Labelled-estimate fallback (API < 28 / unknown route):
+                // linear index-ratio attenuation, same as the OUTPUT lamp.
+                amberSplVolumeDb = (float) (20.0 * Math.log10((double) cur / max));
+            }
+        } catch (Throwable ignored) {
+            amberSplVolumeDb = Float.NaN;
+        }
+    }
+
+    private void syncAmberEmberFromEngine() {
+        if (fxEngine == null) return;
+        if (amberKnobGain != null) {
+            float db = fxEngine.getGainLDb();
+            amberKnobGain.setPercent(gainDbToPercent(db));
+            amberKnobGain.setValueTextOverride(formatGainDb(db));
+        }
+        if (amberKnobComp != null) {
+            float r = fxEngine.getCompressorRatio();
+            amberKnobComp.setPercent(Math.max(0, Math.min(100, Math.round(((r - 1f) / 7f) * 100f))));
+            amberKnobComp.setValueTextOverride(String.format(Locale.US, "%.1f:1", r));
+        }
+        if (amberKnobHpf != null) {
+            int hz = fxEngine.getHpfHz();
+            amberKnobHpf.setPercent(Math.max(0, Math.min(100, Math.round(((hz - 20f) / 230f) * 100f))));
+            amberKnobHpf.setValueTextOverride(hz + "Hz");
+        }
+        if (amberKnobWidth != null) {
+            int wPct = fxEngine.getStereoWidthPercent();
+            amberKnobWidth.setPercent(Math.max(0, Math.min(100, wPct / 2)));
+            amberKnobWidth.setValueTextOverride(wPct + "%");
+        }
+        if (amberFaderSub != null) amberFaderSub.setPercent(fxEngine.getSubHarmonicPercent());
+        if (amberFaderAir != null) amberFaderAir.setPercent(fxEngine.getAmbientClarityPercent());
+        if (amberFaderOut != null) amberFaderOut.setPercent(readSystemVolumePercent());
+        if (amberBtnDspToggle != null) {
+            boolean bypassed = fxEngine.isMasterBypass();
+            amberBtnDspToggle.setText(bypassed ? "BYPASS" : "DSP ON");
+            amberBtnDspToggle.setBackgroundResource(bypassed ? R.drawable.bg_amber_pill_off : R.drawable.bg_amber_pill_on);
+            amberBtnDspToggle.setTextColor(bypassed ? 0xFF9AA0AA : 0xFF1A0A00);
+        }
+        if (amberCurveGraph != null) amberCurveGraph.setEqBandsDb(fxEngine.getUiBandGainsDb());
+    }
+
+    private void syncMagentaDeckFromEngine() {
+        if (fxEngine == null) return;
+        int vol = readSystemVolumePercent();
+        lastSyncedSysVolPct = vol;
+        magentaKnobPrevPercent = vol;
+        if (magentaBigKnob != null) magentaBigKnob.setPercent(vol);
+        if (magentaKnobGain != null) {
+            float db = fxEngine.getGainLDb();
+            magentaKnobGain.setPercent(gainDbToPercent(db));
+            magentaKnobGain.setValueTextOverride(formatGainDb(db));
+        }
+        if (magentaKnobBass != null) {
+            int bp = fxEngine.getBassBoostPercent();
+            magentaKnobBass.setPercent(Math.max(0, Math.min(100, bp / 2)));
+            magentaKnobBass.setValueTextOverride(bp + "%");
+        }
+        if (magentaKnobAir != null) {
+            magentaKnobAir.setPercent(Math.max(0, Math.min(100, Math.round((fxEngine.getTrebleClarityDb() / 12f) * 100f))));
+        }
+        if (magentaKnobPan != null) {
+            magentaKnobPan.setPercent(Math.max(0, Math.min(100, Math.round(50f + fxEngine.getBalancePercent() * 0.5f))));
+        }
+        if (magentaKnobWidth != null) {
+            magentaKnobWidth.setPercent(Math.max(0, Math.min(100, fxEngine.getStereoWidthPercent() / 2)));
+        }
+        if (magentaKnobTube != null) {
+            magentaKnobTube.setPercent(fxEngine.isTubeEnabled() ? fxEngine.getTubeDrivePercent() : 0);
+        }
+        if (magentaFaderLimit != null) {
+            magentaFaderLimit.setPercent(Math.max(0, Math.min(100, Math.round((-fxEngine.getLimiterCeilingDb() / 12f) * 100f))));
+        }
+        if (magentaFaderComp != null) {
+            magentaFaderComp.setPercent(Math.max(0, Math.min(100, Math.round(((fxEngine.getCompressorRatio() - 1f) / 7f) * 100f))));
+        }
+        if (magentaFaderHpf != null) {
+            int hz = fxEngine.getHpfHz();
+            magentaFaderHpf.setPercent(Math.max(0, Math.min(100, Math.round(((hz - 20f) / 230f) * 100f))));
+            magentaFaderHpf.setValueOverride(hz + "Hz");
+        }
+        updateMagentaPadsAndRockers();
+    }
+
+    private void updateMagentaPadsAndRockers() {
+        if (fxEngine == null) return;
+        styleMagentaPad(magentaPadSub, fxEngine.getSubHarmonicPercent() > 10);
+        styleMagentaPad(magentaPadAir, fxEngine.getAmbientClarityPercent() > 10);
+        styleMagentaPad(magentaPadMono, fxEngine.isBassMonoMakerEnabled());
+        styleMagentaPad(magentaPadMute, magentaMuted);
+
+        boolean eqOn = fxEngine.isEqEnabled();
+        styleMagentaPad(magentaToggleEqLeft, eqOn);
+        styleMagentaPad(magentaToggleEqRight, !eqOn);
+
+        boolean tubeOn = fxEngine.isTubeEnabled();
+        styleMagentaPad(magentaToggleTubeLeft, tubeOn);
+        styleMagentaPad(magentaToggleTubeRight, !tubeOn);
+    }
+
+    private void styleMagentaPad(@Nullable TextView tv, boolean active) {
+        if (tv == null) return;
+        tv.setBackgroundResource(active ? R.drawable.bg_magenta_pad_on : R.drawable.bg_magenta_pad_off);
+        tv.setTextColor(active ? 0xFFFFFFFF : 0xFFD9C5D9);
+    }
+
+    private void syncMagmaRackFromEngine() {
+        if (fxEngine == null) return;
+        if (magmaKnobSens != null) {
+            float thresh = fxEngine.getCompressorThresholdDb();
+            magmaKnobSens.setPercent(Math.max(0, Math.min(100, Math.round(((thresh + 30f) / 30f) * 100f))));
+            magmaKnobSens.setValueTextOverride(String.format(Locale.US, "%.0fdB", thresh));
+        }
+        if (magmaKnobRelief != null) {
+            int hz = fxEngine.getHpfHz();
+            magmaKnobRelief.setPercent(Math.max(0, Math.min(100, Math.round(((hz - 20f) / 230f) * 100f))));
+            magmaKnobRelief.setValueTextOverride(hz + "Hz");
+        }
+        if (magmaKnobBeauty != null) {
+            int warmth = fxEngine.getTapeWarmthPercent();
+            magmaKnobBeauty.setPercent(warmth);
+            magmaKnobBeauty.setValueTextOverride(warmth + "%");
+        }
+        if (magmaKnobBeast != null) {
+            int drive = fxEngine.isTubeEnabled() ? fxEngine.getTubeDrivePercent() : 0;
+            magmaKnobBeast.setPercent(drive);
+            magmaKnobBeast.setValueTextOverride(drive + "%");
+        }
+        if (magmaKnobPre != null) {
+            float db = fxEngine.getGainLDb();
+            magmaKnobPre.setPercent(gainDbToPercent(db));
+            magmaKnobPre.setValueTextOverride(formatGainDb(db));
+        }
+        if (magmaKnobPost != null) {
+            float cl = fxEngine.getTrebleClarityDb();
+            magmaKnobPost.setPercent(Math.max(0, Math.min(100, Math.round((cl / 12f) * 100f))));
+            magmaKnobPost.setValueTextOverride(String.format(Locale.US, "+%.1f", cl));
+        }
+        if (magmaKnobMix != null) {
+            int mix = fxEngine.isReverbEnabled() ? fxEngine.getReverbMixPercent() : 0;
+            magmaKnobMix.setPercent(mix);
+            magmaKnobMix.setValueTextOverride(mix + "%");
+        }
+        if (magmaKnobOut != null) {
+            int vol = readSystemVolumePercent();
+            magmaKnobOut.setPercent(vol);
+            magmaKnobOut.setValueTextOverride(vol + "%");
+        }
+        updateMagmaSwitches();
+    }
+
+    private void updateMagmaSwitches() {
+        if (fxEngine == null) return;
+        if (magmaBtnTx != null) {
+            boolean tx = fxEngine.isHeadphoneCrossfeedEnabled();
+            magmaBtnTx.setText(tx ? "TX : ON" : "TX : OFF");
+            magmaBtnTx.setTextColor(tx ? 0xFFFFB347 : 0xFF9AA6B8);
+        }
+        if (magmaBtnTypeAb != null) {
+            boolean isA = fxEngine.getActiveSnapshotSlot() == 0;
+            magmaBtnTypeAb.setText(isA ? "TYPE : A" : "TYPE : B");
+            magmaBtnTypeAb.setTextColor(isA ? 0xFFFFB347 : 0xFFE55050);
         }
     }
 
@@ -2497,13 +3091,36 @@ public class PlayerUiStyleController {
         }
     }
 
+    /**
+     * 6.2.21: after a volume drag ends, re-sync the knob once to the real
+     * quantized system-volume step. During the drag the knob shows the
+     * user's percent (external sync is guarded in the views); afterwards
+     * the display must not keep an intermediate percent the system never
+     * applied. Repeated posts during a drag no-op while still dragging;
+     * the last one lands after release.
+     */
+    private void scheduleVolumeResync(View view,
+                                      java.util.function.BooleanSupplier dragging,
+                                      java.util.function.IntConsumer setPercent) {
+        if (view == null) return;
+        view.postDelayed(() -> {
+            if (dragging.getAsBoolean()) return;
+            int realPct = readSystemVolumePercent();
+            lastSyncedSysVolPct = realPct;
+            setPercent.accept(realPct);
+        }, 400L);
+    }
+
     private void applySystemVolumePercent(int percent) {
         try {
             AudioManager am = (AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
             if (am == null) return;
             int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-            int target = Math.round((percent / 100f) * max);
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.max(0, Math.min(max, target)), 0);
+            int target = Math.max(0, Math.min(max, Math.round((percent / 100f) * max)));
+            // Only touch the system volume when the quantized step actually
+            // changes; a drag emits many percents per system step.
+            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == target) return;
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
         } catch (Throwable ignored) {}
     }
 

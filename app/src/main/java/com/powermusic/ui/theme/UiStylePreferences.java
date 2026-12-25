@@ -10,7 +10,6 @@ public class UiStylePreferences {
     private static final String KEY_ACTIVE_STYLE = "active_ui_style";
     private static final String KEY_MIGRATED_POWER_3D_V2 = "migrated_power_3d_v2";
     private static final String KEY_MIGRATED_NEON_WAVE_V2 = "migrated_neon_wave_v2_v1";
-    private static final String KEY_FLOATING_COLLAPSED = "floating_mini_collapsed";
     private static final String KEY_SHOW_EQ_CUSTOM = "show_eq_in_custom_styles";
     private static final String KEY_VISUAL_METERS_ENABLED = "visual_meters_enabled";
     private static final String KEY_VISUAL_METER_MODE = "visual_meter_mode";
@@ -83,8 +82,8 @@ public class UiStylePreferences {
         }
 
         public VisualMeterMode next() {
-            VisualMeterMode[] all = values();
-            return all[(ordinal() + 1) % all.length];
+            // 6.2.20: mode strip extras removed; Disco VU is the only mode.
+            return DISCO_VU;
         }
 
         public NeonPalette getPalette() {
@@ -185,14 +184,6 @@ public class UiStylePreferences {
                 .apply();
     }
 
-    public boolean isFloatingMiniCollapsed() {
-        return prefs.getBoolean(KEY_FLOATING_COLLAPSED, false);
-    }
-
-    public void setFloatingMiniCollapsed(boolean collapsed) {
-        prefs.edit().putBoolean(KEY_FLOATING_COLLAPSED, collapsed).apply();
-    }
-
     public boolean isShowEqInCustomStyles() {
         return prefs.getBoolean(KEY_SHOW_EQ_CUSTOM, true);
     }
@@ -210,7 +201,7 @@ public class UiStylePreferences {
     }
 
     public VisualMeterMode getVisualMeterMode() {
-        return VisualMeterMode.fromKey(prefs.getString(KEY_VISUAL_METER_MODE, VisualMeterMode.DISCO_VU.key));
+        return VisualMeterMode.DISCO_VU;
     }
 
     public void setVisualMeterMode(VisualMeterMode mode) {

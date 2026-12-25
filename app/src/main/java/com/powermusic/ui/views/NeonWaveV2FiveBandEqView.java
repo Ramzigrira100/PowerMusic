@@ -92,6 +92,7 @@ public class NeonWaveV2FiveBandEqView extends View {
     public void setFiveBandFadersDb(@Nullable float[] values) {
         if (values == null) return;
         for (int i = 0; i < Math.min(BAND_COUNT, values.length); i++) {
+            if (i == activeBand) continue; // 6.2.21 drag guard
             gainsDb[i] = Math.max(AudioFxEngine.MIN_GAIN_DB, Math.min(AudioFxEngine.MAX_GAIN_DB, values[i]));
         }
         invalidate();
@@ -135,6 +136,12 @@ public class NeonWaveV2FiveBandEqView extends View {
         if (!externallyDriven60fps && isShown() && maxDelta >= 0.015f) {
             invalidate();
         }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        activeBand = -1;
+        super.onDetachedFromWindow();
     }
 
     @Override

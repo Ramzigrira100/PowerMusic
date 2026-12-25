@@ -13,6 +13,7 @@ import android.util.AttributeSet;
 import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.powermusic.audio.AudioSpectrumTapProcessor;
 import java.util.Locale;
 
 /**
@@ -49,11 +50,22 @@ public class ModernDigitalMeterView extends View {
     private float smoothL = 0f;
     private float smoothR = 0f;
     private float smoothB = 0f;
+    // Peak markers are stored in dB (VU for L/R, bass VU-referenced dB for
+    // BASS), hang 1.5 s, then fall 12 dB/s -- the tap's peak-hold pattern.
+    // Falling in normalized units (old 0.20 norm/s) is not 12 dB/s on the
+    // non-linear VU scale. Norms below are derived for drawing only.
+    private float peakDbL = -48f;
+    private float peakDbR = -48f;
+    private float peakDbB = -48f;
+    private long peakHangUntilL = 0L;
+    private long peakHangUntilR = 0L;
+    private long peakHangUntilB = 0L;
     private float peakL = 0f;
     private float peakR = 0f;
     private float peakB = 0f;
     private float liveMasterDb = -48f;
     private boolean clipActive = false;
+    private long lastTelemetryMs = 0L;
 
     private int cachedDbDeci = Integer.MIN_VALUE;
     private boolean cachedActive = false;
@@ -144,7 +156,7 @@ public class ModernDigitalMeterView extends View {
 
     // Inputs are already ballistics-processed in AudioSpectrumTapProcessor:
     // leftLevel/rightLevel = VU scale travel, bassEnergy = bass scale travel,
-    // masterDb/bassDb = VU-referenced dB (0 VU = -10.5 dBFS RMS). No gain applied here.
+    // masterDb/bassDb = VU-referenced dB (0 VU = -18 dBFS RMS). No gain applied here.
 
     public void updateDigitalTelemetry(
             float leftLevel,
@@ -170,6 +182,7 @@ public class ModernDigitalMeterView extends View {
             targetB = Math.max(0f, Math.min(1f, b));
             liveMasterDb = mDb;
             clipActive = clip;
+            lastTelemetryMs = SystemClock.uptimeMillis();
         }
         if (!externallyDriven60fps && isShown()) {
             invalidate();
@@ -210,12 +223,32 @@ public class ModernDigitalMeterView extends View {
             float sx = stripX + i * (segW + gap);
             segRect.set(sx, y + 1f * density, sx + segW, y + h - 1f * density);
             boolean lit = i < litCount || i == peakIdx;
-            // Segment zones on the VU scale: green < 0 VU, yellow 0..+2 VU, red > +2 VU
-            int onCol = i < 11 ? 0xFF22C55E : (i < 15 ? 0xFFFACC15 : 0xFFEF4444);
-            int offCol = i < 11 ? 0x2422C55E : (i < 15 ? 0x24FACC15 : 0x26EF4444);
+            // Segment zones on the unified VU scale (0 VU = norm 0.630, in
+            // segment 11 of 18; +2 VU = norm 0.880, in segment 15):
+            // green < 0 VU, yellow 0..+2 VU, red above the +2 segment.
+            int onCol = i < 11 ? 0xFF22C55E : (i < 16 ? 0xFFFACC15 : 0xFFEF4444);
+            int offCol = i < 11 ? 0x2422C55E : (i < 16 ? 0x24FACC15 : 0x26EF4444);
             segPaint.setColor(lit ? onCol : offCol);
             canvas.drawRoundRect(segRect, 1.6f * density, 1.6f * density, segPaint);
         }
+    }
+
+    /** Peak-hold in dB: instant rise, 1.5 s hang, then 12 dB/s fall. */
+    private float updatePeakDb(float peakDb, float sourceDb, long now, float dt, int slot) {
+        long hangUntil = slot == 0 ? peakHangUntilL : slot == 1 ? peakHangUntilR : peakHangUntilB;
+        float result;
+        if (sourceDb >= peakDb) {
+            result = sourceDb;
+            hangUntil = now + 1500L;
+        } else if (now < hangUntil) {
+            result = peakDb;
+        } else {
+            result = Math.max(sourceDb, peakDb - 12f * dt);
+        }
+        if (slot == 0) peakHangUntilL = hangUntil;
+        else if (slot == 1) peakHangUntilR = hangUntil;
+        else peakHangUntilB = hangUntil;
+        return result;
     }
 
     @Override
@@ -243,18 +276,24 @@ public class ModernDigitalMeterView extends View {
         lastTickMs = now;
 
         // No second ballistics stage: values arrive already integrated by the tap.
-        float tL = playing ? targetL : 0f;
-        float tR = playing ? targetR : 0f;
-        float tB = playing ? targetB : 0f;
+        // Stale telemetry (>900 ms without an update) rests at zero instead of
+        // freezing the bars and renewing the peak hang from a frozen value.
+        boolean fresh = playing && lastTelemetryMs != 0L && now - lastTelemetryMs <= 900L;
+        float tL = fresh ? targetL : 0f;
+        float tR = fresh ? targetR : 0f;
+        float tB = fresh ? targetB : 0f;
         smoothL = tL;
         smoothR = tR;
         smoothB = tB;
-        // Peak markers fall at 12 dB/s on the -60..0 scale (0.20 norm/s); the
-        // authoritative peak-hold values are frame.peakHoldDbfs/truePeakHoldDbtp.
-        float peakFall = dt * (12f / 60f);
-        peakL = tL >= peakL ? tL : Math.max(smoothL, peakL - peakFall);
-        peakR = tR >= peakR ? tR : Math.max(smoothR, peakR - peakFall);
-        peakB = tB >= peakB ? tB : Math.max(smoothB, peakB - peakFall);
+        // Peak markers: stored in dB, hang 1.5 s, fall 12 dB/s, never below
+        // the live value. Source dB is recovered from the normalized level
+        // through the inverse unified scale.
+        peakDbL = updatePeakDb(peakDbL, AudioSpectrumTapProcessor.vuScaleNormToDb(tL), now, dt, 0);
+        peakDbR = updatePeakDb(peakDbR, AudioSpectrumTapProcessor.vuScaleNormToDb(tR), now, dt, 1);
+        peakDbB = updatePeakDb(peakDbB, AudioSpectrumTapProcessor.bassScaleNormToDb(tB), now, dt, 2);
+        peakL = AudioSpectrumTapProcessor.vuDbToScaleNorm(peakDbL);
+        peakR = AudioSpectrumTapProcessor.vuDbToScaleNorm(peakDbR);
+        peakB = AudioSpectrumTapProcessor.bassDbToScaleNorm(peakDbB);
 
         outerRect.set(1f * density, 1f * density, w - 1f * density, h - 1f * density);
         outerBorderPaint.setColor(playing && clipActive ? 0xDDEF4444 : 0xFFB8905E);
@@ -271,7 +310,7 @@ public class ModernDigitalMeterView extends View {
         float topY = pad + 11f * density;
 
         titlePaint.setColor(playing ? 0xFF38BDF8 : 0xFF64748B);
-        String titleText = "DIGITAL VU (0VU=-10.5dBFS)";
+        String titleText = "DIGITAL VU (0VU=-18dBFS)";
 
         int deci = Math.round(liveMasterDb * 10f);
         if (deci != cachedDbDeci || playing != cachedActive) {
@@ -284,7 +323,9 @@ public class ModernDigitalMeterView extends View {
             }
         }
         float peakNorm = Math.max(smoothL, Math.max(smoothR, smoothB));
-        int dbColor = !playing ? 0xFF64748B : (clipActive || peakNorm >= 0.78f ? 0xFFEF4444 : (peakNorm >= 0.52f ? 0xFFFACC15 : 0xFF22C55E));
+        // Colour of the printed master VU value by its own dB: yellow from
+        // 0 VU, red from +2 VU (or a real clip), matching the segment zones.
+        int dbColor = !playing ? 0xFF64748B : (clipActive || liveMasterDb >= 2f ? 0xFFEF4444 : (liveMasterDb >= 0f ? 0xFFFACC15 : 0xFF22C55E));
         dbPaint.setColor(dbColor);
         // Fit title + value on one line by measurement (6.2.15): at fixed
         // sizes they overlapped on the narrow Retro card. Value keeps size;

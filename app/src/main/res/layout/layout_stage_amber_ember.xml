@@ -1,0 +1,618 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/amber_ember_stage"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="6dp"
+    android:layout_marginEnd="6dp"
+    android:layout_marginBottom="10dp"
+    android:background="@drawable/bg_amber_chassis"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:layoutDirection="ltr"
+    android:orientation="vertical"
+    android:paddingStart="12dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="12dp"
+    android:visibility="gone">
+
+    <!-- Top Strip: 4 Ring Knobs + Recessed OLED Status Bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1.15"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.powermusic.ui.views.RotaryKnobView
+                android:id="@+id/amber_knob_gain"
+                android:layout_width="0dp"
+                android:layout_height="58dp"
+                android:layout_weight="1" />
+
+            <com.powermusic.ui.views.RotaryKnobView
+                android:id="@+id/amber_knob_comp"
+                android:layout_width="0dp"
+                android:layout_height="58dp"
+                android:layout_weight="1" />
+
+            <com.powermusic.ui.views.RotaryKnobView
+                android:id="@+id/amber_knob_hpf"
+                android:layout_width="0dp"
+                android:layout_height="58dp"
+                android:layout_weight="1" />
+
+            <com.powermusic.ui.views.RotaryKnobView
+                android:id="@+id/amber_knob_width"
+                android:layout_width="0dp"
+                android:layout_height="58dp"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <!-- Recessed OLED Status Strip -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_amber_oled_well"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="5dp">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingEnd="8dp">
+
+                <TextView
+                    android:id="@+id/amber_status_hz"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="-- Hz"
+                    android:textColor="#FFB02E"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/amber_status_dbfs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="-- dB"
+                    android:textColor="#9AA0AA"
+                    android:textSize="8.5sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/amber_btn_dsp_toggle"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_amber_pill_on"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:minWidth="50dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="DSP ON"
+                android:textColor="#1A0A00"
+                android:textSize="8.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Thin amber separator -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="10dp"
+        android:background="#282D36" />
+
+    <!-- Middle Console Section: Left Hero Ring Dial + Track/Telemetry | Right Dual OLED Timers + Curve Analyzer -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="horizontal">
+
+        <!-- Left Column: Hero Amber Ring Dial + Track Info + Real Metrics + Seekbar -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="0.98"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="vertical"
+            android:paddingEnd="8dp">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false">
+
+                <com.powermusic.ui.views.AmberRingDialView
+                    android:id="@+id/amber_ring_dial"
+                    android:layout_width="136dp"
+                    android:layout_height="136dp"
+                    android:layout_gravity="center_horizontal"
+                    android:clickable="true"
+                    android:contentDescription="@string/cd_play_pause"
+                    android:focusable="true" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/amber_track_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="marquee"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:marqueeRepeatLimit="marquee_forever"
+                android:singleLine="true"
+                android:text="--"
+                android:textColor="#F4F6F9"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/amber_track_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:singleLine="true"
+                android:text="--"
+                android:textColor="#8D939E"
+                android:textSize="10.5sp" />
+
+            <!-- Real Post-DSP Telemetry Rows -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_amber_oled_well"
+                android:orientation="vertical"
+                android:paddingStart="8dp"
+                android:paddingTop="5dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="5dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:text="TP"
+                        android:textColor="#6F7682"
+                        android:textSize="8.5sp" />
+
+                    <TextView
+                        android:id="@+id/amber_metric_tp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="-- dBTP"
+                        android:textColor="#FF9240"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:text="LIM GR"
+                        android:textColor="#6F7682"
+                        android:textSize="8.5sp" />
+
+                    <TextView
+                        android:id="@+id/amber_metric_gr"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="-- dB"
+                        android:textColor="#FFB02E"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="monospace"
+                        android:text="BTI"
+                        android:textColor="#6F7682"
+                        android:textSize="8.5sp" />
+
+                    <TextView
+                        android:id="@+id/amber_metric_bti"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="--"
+                        android:textColor="#D0D5DE"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/amber_seek_bar"
+                android:layout_width="match_parent"
+                android:layout_height="22dp"
+                android:layout_marginTop="6dp"
+                android:max="1000"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:progress="0"
+                android:progressDrawable="@drawable/seekbar_amber_progress"
+                android:splitTrack="false"
+                android:thumb="@drawable/seekbar_amber_thumb" />
+        </LinearLayout>
+
+        <!-- Right Column: Dual OLED Time Windows + Luminous Curve Analyzer -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.15"
+            android:orientation="vertical"
+            android:paddingStart="4dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <!-- Elapsed OLED Box -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="62dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_amber_oled_well"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="4dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:letterSpacing="0.1"
+                        android:text="ELAPSED"
+                        android:textColor="#6C727D"
+                        android:textSize="7.5sp" />
+
+                    <TextView
+                        android:id="@+id/amber_elapsed_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="monospace"
+                        android:includeFontPadding="false"
+                        android:shadowColor="#B3FF6A1A"
+                        android:shadowDx="0"
+                        android:shadowDy="0"
+                        android:shadowRadius="8"
+                        android:text="00:00"
+                        android:textColor="#FF7A26"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Remaining OLED Box -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="62dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_amber_oled_well"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="4dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:letterSpacing="0.1"
+                        android:text="REMAIN"
+                        android:textColor="#6C727D"
+                        android:textSize="7.5sp" />
+
+                    <TextView
+                        android:id="@+id/amber_remaining_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="monospace"
+                        android:includeFontPadding="false"
+                        android:shadowColor="#66FF6A1A"
+                        android:shadowDx="0"
+                        android:shadowDy="0"
+                        android:shadowRadius="6"
+                        android:text="-00:00"
+                        android:textColor="#B86B43"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Luminous Orange Curve Analyzer Well -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_amber_oled_well"
+                android:minHeight="148dp"
+                android:padding="6dp">
+
+                <com.powermusic.ui.views.AmberCurveGraphView
+                    android:id="@+id/amber_curve_graph"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Lower Hardware Strip: Dual Circular Numeric Wells + 3 Glowing Orange Vertical Faders -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="112dp"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- Bass Power % Circular Well -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="5dp"
+            android:layout_weight="0.76"
+            android:background="@drawable/bg_amber_oled_well"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.08"
+                android:text="BASS %"
+                android:textColor="#7D838E"
+                android:textSize="8sp" />
+
+            <TextView
+                android:id="@+id/amber_readout_bass"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:shadowColor="#99FF6A1A"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="8"
+                android:text="--"
+                android:textColor="#FFFAF5"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="32dp"
+                android:layout_height="3dp"
+                android:layout_marginTop="6dp"
+                android:background="#FF6A1A" />
+        </LinearLayout>
+
+        <!-- SPL Estimate Circular Well -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="0.76"
+            android:background="@drawable/bg_amber_oled_well"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.08"
+                android:text="SPL EST"
+                android:textColor="#7D838E"
+                android:textSize="8sp" />
+
+            <TextView
+                android:id="@+id/amber_readout_spl"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:includeFontPadding="false"
+                android:shadowColor="#80FFB02E"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="8"
+                android:text="--"
+                android:textColor="#F5F7FA"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="32dp"
+                android:layout_height="3dp"
+                android:layout_marginTop="6dp"
+                android:background="#FFB02E" />
+        </LinearLayout>
+
+        <!-- 3 Glowing Orange Vertical Faders (SUB / AIR / OUT) -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.52"
+            android:background="@drawable/bg_amber_oled_well"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="4dp">
+
+            <com.powermusic.ui.views.VerticalHardwareFaderView
+                android:id="@+id/amber_fader_sub"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+
+            <com.powermusic.ui.views.VerticalHardwareFaderView
+                android:id="@+id/amber_fader_air"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+
+            <com.powermusic.ui.views.VerticalHardwareFaderView
+                android:id="@+id/amber_fader_out"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Transport Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/amber_btn_favorite"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_favorite"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_heart_outline"
+            app:tint="#9AA0AA" />
+
+        <ImageButton
+            android:id="@+id/amber_btn_shuffle"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_shuffle"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_shuffle"
+            app:tint="#9AA0AA" />
+
+        <ImageButton
+            android:id="@+id/amber_btn_prev"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_amber_oled_well"
+            android:contentDescription="@string/cd_previous"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_previous"
+            app:tint="#F3F5F8" />
+
+        <ImageButton
+            android:id="@+id/amber_btn_play_pause"
+            android:layout_width="54dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_amber_pill_on"
+            android:contentDescription="@string/cd_play_pause"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play"
+            app:tint="#1C0A00" />
+
+        <ImageButton
+            android:id="@+id/amber_btn_next"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_amber_oled_well"
+            android:contentDescription="@string/cd_next"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_next"
+            app:tint="#F3F5F8" />
+
+        <ImageButton
+            android:id="@+id/amber_btn_repeat"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_repeat"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_repeat"
+            app:tint="#9AA0AA" />
+
+        <ImageButton
+            android:id="@+id/amber_btn_more"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_more_options"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_more_horiz"
+            app:tint="#9AA0AA" />
+    </LinearLayout>
+
+</LinearLayout>

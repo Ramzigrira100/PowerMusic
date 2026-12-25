@@ -37,27 +37,39 @@ public final class DynamicThemeRenderer {
             return;
         }
 
-        if (safeMode == UiStyleMode.INDUSTRIAL_STEEL) {
+        if (safeMode == UiStyleMode.AMBER_EMBER
+                || safeMode == UiStyleMode.MAGENTA_BIG_KNOB
+                || safeMode == UiStyleMode.MAGMA_TUBE_RACK) {
             Object existing = target.getTag(com.powermusic.R.id.root_scroll);
             if (existing instanceof LayerDrawable
                     && ((LayerDrawable) existing).getNumberOfLayers() == 2
                     && target.getBackground() == existing) {
                 return;
             }
-            // Warm dark walnut wood side rails framing a gunmetal steel obsidian rack cavity
-            GradientDrawable walnutRails = new GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{0xFF522D17, 0xFF341B0D, 0xFF101317, 0xFF101317, 0xFF341B0D, 0xFF522D17});
-            walnutRails.setDither(true);
-            GradientDrawable rackShadow = new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0x880B0D10, 0x4413161B, 0xAA08090C});
-            rackShadow.setDither(true);
-            LayerDrawable steelLayer = new LayerDrawable(new Drawable[]{walnutRails, rackShadow});
-            int railInset = Math.max(5, Math.round(9f * density));
-            steelLayer.setLayerInset(1, railInset, 0, railInset, 0);
-            target.setTag(com.powermusic.R.id.root_scroll, steelLayer);
-            target.setBackground(steelLayer);
+            int[] baseColors;
+            int[] glowColors;
+            if (safeMode == UiStyleMode.AMBER_EMBER) {
+                baseColors = new int[]{0xFF0E1014, 0xFF14181F, 0xFF0B0D10};
+                glowColors = new int[]{0x28FF6A1A, 0x00FF6A1A};
+            } else if (safeMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+                baseColors = new int[]{0xFF18161C, 0xFF211C25, 0xFF121016};
+                glowColors = new int[]{0x26E62EE6, 0x00E62EE6};
+            } else {
+                baseColors = new int[]{0xFF0D1118, 0xFF121722, 0xFF090C12};
+                glowColors = new int[]{0x22FF7A2F, 0x00FF7A2F};
+            }
+            GradientDrawable base = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM, baseColors);
+            base.setDither(true);
+            GradientDrawable ambientGlow = new GradientDrawable();
+            ambientGlow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            ambientGlow.setGradientCenter(0.50f, 0.22f);
+            ambientGlow.setGradientRadius(360f * density);
+            ambientGlow.setColors(glowColors);
+            ambientGlow.setDither(true);
+            LayerDrawable deckLayer = new LayerDrawable(new Drawable[]{base, ambientGlow});
+            target.setTag(com.powermusic.R.id.root_scroll, deckLayer);
+            target.setBackground(deckLayer);
             return;
         }
 
@@ -126,8 +138,8 @@ public final class DynamicThemeRenderer {
         GradientDrawable base = (GradientDrawable) layer.getDrawable(0);
         base.setColors(new int[]{palette.canvasStart, palette.canvasCenter, palette.canvasEnd});
 
-        int topAlpha = safeMode == UiStyleMode.CYBERPUNK_NEON ? 0x2E : (safeMode == UiStyleMode.RED_HELL ? 0x42 : (safeMode == UiStyleMode.POWER_3D ? 0x22 : 0x38));
-        int botAlpha = safeMode == UiStyleMode.CYBERPUNK_NEON ? 0x2C : (safeMode == UiStyleMode.POWER_3D ? 0x1C : 0x26);
+        int topAlpha = safeMode == UiStyleMode.POWER_3D ? 0x22 : 0x38;
+        int botAlpha = safeMode == UiStyleMode.POWER_3D ? 0x1C : 0x26;
 
         GradientDrawable glowTopLeft = (GradientDrawable) layer.getDrawable(1);
         glowTopLeft.setColors(new int[]{
@@ -189,40 +201,26 @@ public final class DynamicThemeRenderer {
         GradientDrawable topSpecular = layer.getNumberOfLayers() > 2 && layer.getDrawable(2) instanceof GradientDrawable
                 ? (GradientDrawable) layer.getDrawable(2) : null;
 
-        if (safeMode == UiStyleMode.INDUSTRIAL_STEEL) {
+        if (safeMode == UiStyleMode.AMBER_EMBER) {
             border.setCornerRadius(18f * density);
             fill.setCornerRadius(16.5f * density);
             border.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-            border.setColors(new int[]{0xFF7B848E, 0xFF3E454D, 0xFF68707A});
-            fill.setColors(new int[]{0xFF282D34, 0xFF1D2127, 0xFF13161B});
+            border.setColors(new int[]{0xFF343B46, 0xFF1F242C, 0xFF422719});
+            fill.setColors(new int[]{0xFF1A1E24, 0xFF12151A, 0xFF0E1014});
             if (topSpecular != null) topSpecular.setAlpha(0);
-        } else if (safeMode == UiStyleMode.RED_HELL) {
-            border.setCornerRadius(24f * density);
-            fill.setCornerRadius(22.5f * density);
-            border.setOrientation(GradientDrawable.Orientation.TL_BR);
-            border.setColors(new int[]{0xFFEF4444, 0xFFF97316, 0xFFDC2626});
-            fill.setColors(new int[]{0xF4180405, 0xF40E0203, 0xF7070101});
+        } else if (safeMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+            border.setCornerRadius(18f * density);
+            fill.setCornerRadius(16.5f * density);
+            border.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            border.setColors(new int[]{0xFF4A4250, 0xFF2B2530, 0xFF6B226B});
+            fill.setColors(new int[]{0xFF252129, 0xFF1C1920, 0xFF141118});
             if (topSpecular != null) topSpecular.setAlpha(0);
-        } else if (safeMode == UiStyleMode.CYBERPUNK_NEON) {
-            border.setCornerRadius(26f * density);
-            fill.setCornerRadius(24.5f * density);
-            border.setOrientation(GradientDrawable.Orientation.LEFT_RIGHT);
-            border.setColors(new int[]{0xFF00F0FF, 0xFF8B5CF6, 0xFFFF2EF5});
-            fill.setColors(new int[]{0xF20B081B, 0xF2060410, 0xF604020B});
-            if (topSpecular != null) topSpecular.setAlpha(0);
-        } else if (safeMode == UiStyleMode.STUDIO_MASTER) {
-            border.setCornerRadius(20f * density);
-            fill.setCornerRadius(19f * density);
-            border.setOrientation(GradientDrawable.Orientation.TL_BR);
-            border.setColors(new int[]{0xCCD4AF37, 0x8894A3B8, 0xCCB45309});
-            fill.setColors(new int[]{0xF41E232A, 0xF4151920, 0xF60E1116});
-            if (topSpecular != null) topSpecular.setAlpha(0);
-        } else if (safeMode == UiStyleMode.LUXURY_GOLD) {
-            border.setCornerRadius(22f * density);
-            fill.setCornerRadius(20.5f * density);
-            border.setOrientation(GradientDrawable.Orientation.TL_BR);
-            border.setColors(new int[]{0xFFF5D061, 0xFFD4AF37, 0xFFB48811});
-            fill.setColors(new int[]{0xF7100D06, 0xF70A0803, 0xFA050402});
+        } else if (safeMode == UiStyleMode.MAGMA_TUBE_RACK) {
+            border.setCornerRadius(14f * density);
+            fill.setCornerRadius(12.5f * density);
+            border.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            border.setColors(new int[]{0xFF6A7382, 0xFF2A313D, 0xFF555D6B});
+            fill.setColors(new int[]{0xFF1A202B, 0xFF12161E, 0xFF0C0F16});
             if (topSpecular != null) topSpecular.setAlpha(0);
         } else if (safeMode == UiStyleMode.DARK_MINIMAL) {
             border.setCornerRadius(22f * density);
@@ -274,12 +272,28 @@ public final class DynamicThemeRenderer {
         if (card == null || palette == null) return;
         UiStyleMode safeMode = mode != null ? mode : UiStyleMode.NEON_COSMIC;
 
-        if (safeMode == UiStyleMode.INDUSTRIAL_STEEL) {
+        if (safeMode == UiStyleMode.AMBER_EMBER) {
             if (card.getTag() == Boolean.TRUE && card.getBackground() != null) {
                 return;
             }
             card.setTag(Boolean.TRUE);
-            card.setBackground(SteelHardwareDrawables.createRackPlate(density, 11f, true));
+            card.setBackground(HardwareFaceplateDrawables.createAmberChassisPlate(density));
+            return;
+        }
+        if (safeMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+            if (card.getTag() == Boolean.TRUE && card.getBackground() != null) {
+                return;
+            }
+            card.setTag(Boolean.TRUE);
+            card.setBackground(HardwareFaceplateDrawables.createWovenGraphitePlate(density));
+            return;
+        }
+        if (safeMode == UiStyleMode.MAGMA_TUBE_RACK) {
+            if (card.getTag() == Boolean.TRUE && card.getBackground() != null) {
+                return;
+            }
+            card.setTag(Boolean.TRUE);
+            card.setBackground(HardwareFaceplateDrawables.createBrushedMagmaSteelPlate(density));
             return;
         }
 
@@ -363,23 +377,7 @@ public final class DynamicThemeRenderer {
             card.setBackground(bg);
         }
 
-        if (safeMode == UiStyleMode.RED_HELL) {
-            bg.setCornerRadius(18f * density);
-            bg.setColor(0xEE120304);
-            bg.setStroke(Math.max(1, Math.round(1.3f * density)), 0xCCEF4444);
-        } else if (safeMode == UiStyleMode.CYBERPUNK_NEON) {
-            bg.setCornerRadius(18f * density);
-            bg.setColor(0xEA080515);
-            bg.setStroke(Math.max(1, Math.round(1.3f * density)), 0xBB00F0FF);
-        } else if (safeMode == UiStyleMode.STUDIO_MASTER) {
-            bg.setCornerRadius(16f * density);
-            bg.setColor(0xEE151920);
-            bg.setStroke(Math.max(1, Math.round(1.1f * density)), 0x99D4AF37);
-        } else if (safeMode == UiStyleMode.LUXURY_GOLD) {
-            bg.setCornerRadius(16f * density);
-            bg.setColor(0xF20B0904);
-            bg.setStroke(Math.max(1, Math.round(1.2f * density)), 0xCCD4AF37);
-        } else if (safeMode == UiStyleMode.DARK_MINIMAL) {
+        if (safeMode == UiStyleMode.DARK_MINIMAL) {
             bg.setCornerRadius(16f * density);
             bg.setColor(0xFF040406);
             bg.setStroke(Math.max(1, Math.round(0.95f * density)), 0x55E2E8F0);
@@ -428,21 +426,15 @@ public final class DynamicThemeRenderer {
         GradientDrawable ring = (GradientDrawable) layer.getDrawable(0);
         GradientDrawable center = (GradientDrawable) layer.getDrawable(1);
 
-        if (safeMode == UiStyleMode.INDUSTRIAL_STEEL) {
-            ring.setColors(new int[]{0xFFFDE68A, 0xFFF59E0B, 0xFFB45309});
-            center.setColors(new int[]{0xFFD97706, 0xFF78350F});
-        } else if (safeMode == UiStyleMode.RED_HELL) {
-            ring.setColors(new int[]{0xFFFBBF24, 0xFFF97316, 0xFFEF4444});
-            center.setColors(new int[]{0xFFDC2626, 0xFF450A0A});
-        } else if (safeMode == UiStyleMode.CYBERPUNK_NEON) {
-            ring.setColors(new int[]{0xFF00F0FF, 0xFFFF2EF5, 0xFF8B5CF6});
-            center.setColors(new int[]{0xFF9D174D, 0xFF3B0764});
-        } else if (safeMode == UiStyleMode.STUDIO_MASTER) {
-            ring.setColors(new int[]{0xFFF1F5F9, 0xFFD4AF37, 0xFFB45309});
-            center.setColors(new int[]{0xFFC59B27, 0xFF5C430D});
-        } else if (safeMode == UiStyleMode.LUXURY_GOLD) {
-            ring.setColors(new int[]{0xFFFEF08A, 0xFFF5D061, 0xFFB48811});
-            center.setColors(new int[]{0xFFD4AF37, 0xFF684A09});
+        if (safeMode == UiStyleMode.AMBER_EMBER) {
+            ring.setColors(new int[]{0xFFFFB273, 0xFFFF6A1A, 0xFFB83D00});
+            center.setColors(new int[]{0xFF281A14, 0xFF141010});
+        } else if (safeMode == UiStyleMode.MAGENTA_BIG_KNOB) {
+            ring.setColors(new int[]{0xFFFF8BFF, 0xFFE62EE6, 0xFF8C1499});
+            center.setColors(new int[]{0xFF2A142D, 0xFF140E17});
+        } else if (safeMode == UiStyleMode.MAGMA_TUBE_RACK) {
+            ring.setColors(new int[]{0xFFFFE0A3, 0xFFFFB347, 0xFF9F3124});
+            center.setColors(new int[]{0xFF261C18, 0xFF121014});
         } else if (safeMode == UiStyleMode.DARK_MINIMAL) {
             ring.setColors(new int[]{0xFFFFFFFF, 0xFFE2E8F0, 0xFF94A3B8});
             center.setColors(new int[]{0xFF121216, 0xFF050507});

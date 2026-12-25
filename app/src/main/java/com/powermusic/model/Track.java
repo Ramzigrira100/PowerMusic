@@ -88,7 +88,7 @@ public class Track {
         if (sampleRateHz > 0) {
             return (sampleRateHz / 1000) + " kHz";
         }
-        return "Hi-Res";
+        return "--"; // unknown bitrate/sample-rate: no invented badge
     }
 
     @Override

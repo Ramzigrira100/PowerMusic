@@ -47,6 +47,16 @@ public final class PermissionHelper {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** Audio library + microphone only (visualizer path); optional
+     *  notification/Bluetooth permissions are never bundled into requests. */
+    public static String[] getAudioAndRecordMissingPermissions(Context context) {
+        List<String> missing = new ArrayList<>();
+        if (context == null) return new String[0];
+        if (!hasAudioReadPermission(context)) missing.add(getAudioReadPermission());
+        if (!hasRecordAudioPermission(context)) missing.add(Manifest.permission.RECORD_AUDIO);
+        return missing.toArray(new String[0]);
+    }
+
     public static String[] getAllMissingPermissions(Context context, boolean includeRecordAudio) {
         List<String> missing = new ArrayList<>();
         if (context == null) return new String[0];
@@ -54,24 +64,11 @@ public final class PermissionHelper {
         if (ContextCompat.checkSelfPermission(context, audioPerm) != PackageManager.PERMISSION_GRANTED) {
             missing.add(audioPerm);
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                missing.add(Manifest.permission.POST_NOTIFICATIONS);
-            }
-        }
-        // 6.2.2: BLUETOOTH_CONNECT was declared in the manifest but never
-        // requested at runtime, so on Android 12+ A2DP codec inspection
-        // silently failed: the negotiated codec (e.g. AAC) stayed unknown
-        // and the Bluetooth True Peak ceiling stayed at the conservative
-        // -1.5 dBTP instead of the codec-matched value. Request it with
-        // the other startup permissions; playback never depends on it.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT)
-                    != PackageManager.PERMISSION_GRANTED) {
-                missing.add(Manifest.permission.BLUETOOTH_CONNECT);
-            }
-        }
+        // 6.2.21: notifications and BLUETOOTH_CONNECT are optional and are
+        // never bundled into permission requests. Bluetooth permission only
+        // gates reading the negotiated codec name (shown as Unknown without
+        // it); playback/meters never need it, so it is not requested at
+        // startup or from the generic grant button.
         if (includeRecordAudio
                 && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {

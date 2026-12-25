@@ -144,6 +144,10 @@ class NeuroBassLabView(
 ) : LinearLayout(context) {
 
     private var collectJob: Job? = null
+    // Guards the counted setUiVisible(true/false) pair: attach, visibility
+    // and window-visibility callbacks can all fire for one showing, and
+    // only the actual transition may touch the ViewModel's client count.
+    private var collecting = false
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val clockHandler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -777,7 +781,10 @@ class NeuroBassLabView(
         if (!isAttachedToWindow || visibility != VISIBLE || windowVisibility != VISIBLE) return
         clockHandler.removeCallbacks(clockRunnable)
         clockHandler.post(clockRunnable)
-        viewModel.setUiVisible(true)
+        if (!collecting) {
+            collecting = true
+            viewModel.setUiVisible(true)
+        }
         if (collectJob?.isActive != true) {
             collectJob = uiScope.launch {
                 viewModel.uiState.collect { state ->
@@ -793,7 +800,10 @@ class NeuroBassLabView(
         liveDotView.animate().cancel()
         collectJob?.cancel()
         collectJob = null
-        viewModel.setUiVisible(false)
+        if (collecting) {
+            collecting = false
+            viewModel.setUiVisible(false)
+        }
     }
 
     private fun render(state: ProAnalysisUiState) {
@@ -864,11 +874,26 @@ class NeuroBassLabView(
 
         // 3. 2x3 Scientific Metrics Grid
         val hasSig = state.hasSignal
+        // Label the value by its actual source: integrated is preferred,
+        // but a short-term/momentary fallback must never read "Integrated".
+        val lufsSourceRes = when {
+            state.integratedLufs != null -> R.string.lufs_integrated
+            state.shortTermLufs != null -> R.string.lufs_short_term
+            state.momentaryLufs != null -> R.string.lufs_momentary
+            else -> null
+        }
         val intLufs = state.integratedLufs ?: state.shortTermLufs ?: state.momentaryLufs
+        val targetLufsText = if (state.targetLufs.isFinite()) {
+            String.format(Locale.US, "%.1f", state.targetLufs)
+        } else "--"
         cardLufs.renderMetric(
             numberText = if (hasSig && intLufs != null) String.format(Locale.US, "%.1f", intLufs) else "--",
             unitText = "",
-            statusText = context.getString(R.string.lufs_integrated_status_fmt, LanguageHelper.isolate("-8.0")),
+            statusText = if (hasSig && intLufs != null && lufsSourceRes != null) {
+                context.getString(lufsSourceRes) + " • " + context.getString(
+                    R.string.lufs_norm_target_fmt, LanguageHelper.isolate(targetLufsText)
+                )
+            } else "--",
             iconKind = MetricIconKind.WAVE,
             accentColor = NeuroLabColors.Teal,
             statusColor = NeuroLabColors.TextSecondary,
@@ -1103,8 +1128,12 @@ class NeuroBassLabView(
 
         try {
             val dir = File(context.cacheDir, "shared_neurobass").apply { mkdirs() }
+            // Unique timestamped name per export; prune only stale files
+            // (older than 1 h) so a previous share target that another app
+            // may still be reading is never deleted out from under it.
+            val staleBeforeMs = System.currentTimeMillis() - 3_600_000L
             dir.listFiles()?.forEach { old ->
-                if (old.isFile && old.name.endsWith(".json")) {
+                if (old.isFile && old.name.endsWith(".json") && old.lastModified() < staleBeforeMs) {
                     old.delete()
                 }
             }

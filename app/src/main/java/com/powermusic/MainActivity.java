@@ -54,6 +54,7 @@ import androidx.media3.session.SessionCommand;
 import androidx.media3.session.SessionToken;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.SimpleItemAnimator;
 import com.powermusic.audio.AudioFxEngine;
 import android.media.AudioManager;
 import com.powermusic.audio.AudioSpectrumTapProcessor;
@@ -79,7 +80,6 @@ import com.powermusic.ui.theme.DynamicThemeRenderer;
 import com.powermusic.ui.theme.NeonPalette;
 import com.powermusic.ui.theme.PlayerUiStyleController;
 import com.powermusic.ui.theme.ReactiveButtonAnimator;
-import com.powermusic.ui.theme.SteelHardwareDrawables;
 import com.powermusic.ui.theme.UiStyleMode;
 import com.powermusic.ui.theme.UiStylePreferences;
 import com.powermusic.ui.theme.UiStyleSwitcherSheet;
@@ -87,7 +87,6 @@ import com.powermusic.ui.theme.VisualDisplayOptimizer;
 import com.powermusic.ui.views.DiscoStrobeOverlayView;
 import com.powermusic.ui.views.DiscoVuGlassView;
 import com.powermusic.ui.views.GlassNavBar;
-import com.powermusic.ui.views.IndustrialFaderConsoleView;
 import com.powermusic.ui.views.NeonEdgeGlowView;
 import com.powermusic.ui.views.NeonEqualizerView;
 import com.powermusic.ui.views.NeonWaveformView;
@@ -305,7 +304,6 @@ public class MainActivity extends AppCompatActivity {
     private NeonEdgeGlowView neonEdgeGlowView;
     private View bottomHardwareDock;
     private GlassNavBar glassNavBar;
-    private IndustrialFaderConsoleView industrialFaderConsole;
     private int cachedBottomSysInset = 0;
     private int cachedLeftSysInset = 0;
     private int cachedRightSysInset = 0;
@@ -581,11 +579,8 @@ public class MainActivity extends AppCompatActivity {
             cachedBottomSysInset = sysBars.bottom;
             cachedLeftSysInset = sysBars.left;
             cachedRightSysInset = sysBars.right;
-            boolean isSteel = uiStyleController != null
-                    && uiStyleController.getCurrentMode() == UiStyleMode.INDUSTRIAL_STEEL;
-            float d = getResources().getDisplayMetrics().density;
-            int leftPad = (isSteel ? Math.round(10 * d) : baseContentLeftPad) + cachedLeftSysInset;
-            int rightPad = (isSteel ? Math.round(10 * d) : baseContentRightPad) + cachedRightSysInset;
+            int leftPad = baseContentLeftPad + cachedLeftSysInset;
+            int rightPad = baseContentRightPad + cachedRightSysInset;
             container.setPadding(
                     leftPad,
                     baseContentTopPad + topInset,
@@ -602,24 +597,19 @@ public class MainActivity extends AppCompatActivity {
     private int getDesiredContentBottomPaddingPx() {
         float d = getResources().getDisplayMetrics().density;
         boolean showNav = uiStylePreferences == null || uiStylePreferences.isGlassNavBarEnabled();
-        boolean isSteel = uiStyleController != null
-                && uiStyleController.getCurrentMode() == UiStyleMode.INDUSTRIAL_STEEL;
-        int dp = isSteel ? (showNav ? 204 : 128) : (showNav ? 148 : 72);
+        int dp = showNav ? 148 : 72;
         return Math.round(dp * d) + cachedBottomSysInset;
     }
 
     private void updateBottomDockLayoutMargins() {
         float d = getResources().getDisplayMetrics().density;
         boolean showNav = uiStylePreferences == null || uiStylePreferences.isGlassNavBarEnabled();
-        boolean isSteel = uiStyleController != null
-                && uiStyleController.getCurrentMode() == UiStyleMode.INDUSTRIAL_STEEL;
-        boolean showFaderConsole = isSteel && industrialFaderConsole != null;
-        int dockReservePx = (showNav ? Math.round(76 * d) : 0) + (showFaderConsole ? Math.round(88 * d) : 0);
+        int dockReservePx = showNav ? Math.round(76 * d) : 0;
 
         View container = findViewById(R.id.main_content_container);
         if (container != null) {
-            int desiredLeft = (isSteel ? Math.round(10 * d) : baseContentLeftPad) + cachedLeftSysInset;
-            int desiredRight = (isSteel ? Math.round(10 * d) : baseContentRightPad) + cachedRightSysInset;
+            int desiredLeft = baseContentLeftPad + cachedLeftSysInset;
+            int desiredRight = baseContentRightPad + cachedRightSysInset;
             int desiredBottom = getDesiredContentBottomPaddingPx();
             if (container.getPaddingBottom() != desiredBottom
                     || container.getPaddingLeft() != desiredLeft
@@ -634,7 +624,7 @@ public class MainActivity extends AppCompatActivity {
 
         View dock = bottomHardwareDock != null ? bottomHardwareDock : findViewById(R.id.bottom_hardware_dock);
         if (dock != null) {
-            dock.setVisibility((showNav || showFaderConsole) ? View.VISIBLE : View.GONE);
+            dock.setVisibility(showNav ? View.VISIBLE : View.GONE);
             if (dock.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
                 android.view.ViewGroup.MarginLayoutParams dlp =
                         (android.view.ViewGroup.MarginLayoutParams) dock.getLayoutParams();
@@ -649,30 +639,6 @@ public class MainActivity extends AppCompatActivity {
         View nav = glassNavBar != null ? glassNavBar : findViewById(R.id.glass_nav_bar);
         if (nav != null) {
             nav.setVisibility(showNav ? View.VISIBLE : View.GONE);
-        }
-
-        if (industrialFaderConsole != null) {
-            industrialFaderConsole.setVisibility(showFaderConsole ? View.VISIBLE : View.GONE);
-            if (industrialFaderConsole.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
-                android.view.ViewGroup.MarginLayoutParams flp =
-                        (android.view.ViewGroup.MarginLayoutParams) industrialFaderConsole.getLayoutParams();
-                int topM = showNav ? Math.round(5 * d) : 0;
-                if (flp.topMargin != topM) {
-                    flp.topMargin = topM;
-                    industrialFaderConsole.setLayoutParams(flp);
-                }
-            }
-        }
-
-        View miniBar = findViewById(R.id.floating_mini_docked_card);
-        if (miniBar != null && miniBar.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams) {
-            android.view.ViewGroup.MarginLayoutParams mlp =
-                    (android.view.ViewGroup.MarginLayoutParams) miniBar.getLayoutParams();
-            int targetBottom = Math.round(12 * d) + dockReservePx + cachedBottomSysInset;
-            if (mlp.bottomMargin != targetBottom) {
-                mlp.bottomMargin = targetBottom;
-                miniBar.setLayoutParams(mlp);
-            }
         }
 
         View stickyView = stickyMiniBar != null ? stickyMiniBar : findViewById(R.id.sticky_scroll_mini_player);
@@ -852,7 +818,6 @@ public class MainActivity extends AppCompatActivity {
         textHeroBassPercent = findViewById(R.id.text_hero_bass_percent);
         gestureHudPill = findViewById(R.id.gesture_hud_pill);
         bottomHardwareDock = findViewById(R.id.bottom_hardware_dock);
-        industrialFaderConsole = findViewById(R.id.industrial_fader_console);
 
         if (sideLedLeft != null) sideLedLeft.setChannel(SideLedMeterView.CHANNEL_LEFT);
         if (sideLedRight != null) sideLedRight.setChannel(SideLedMeterView.CHANNEL_RIGHT);
@@ -1001,28 +966,26 @@ public class MainActivity extends AppCompatActivity {
         reactiveButtonAnimator.setGlassNavBar(glassNavBar);
         reactiveButtonAnimator.setHeroCard(heroPlayerCard);
         reactiveButtonAnimator.registerPulseCard(heroPlayerCard, 0f);
-        reactiveButtonAnimator.registerPulseCard(findViewById(R.id.industrial_steel_stage), 0f);
         reactiveButtonAnimator.registerPulseCard(discoVuGlassView, 30f);
         reactiveButtonAnimator.registerPulseCard(purificationSuiteView, 45f);
         reactiveButtonAnimator.registerPulseCard(proStudioRackView, 52f);
-        reactiveButtonAnimator.registerPulseCard(cardEqPresets, 60f);
+        // cardEqPresets / cardUpNext host RecyclerViews: beat-scaling them
+        // (even ~1.6%) forces the lists to re-layout/re-draw every frame, so
+        // they are deliberately NOT pulse cards and stay at scale 1.
         reactiveButtonAnimator.registerPulseCard(cardAudioFrequency, 120f);
-        reactiveButtonAnimator.registerPulseCard(cardUpNext, 180f);
 
         reactiveButtonAnimator.registerAlbumArt(heroAlbumArt);
         reactiveButtonAnimator.registerAlbumArt(findViewById(R.id.nwv2_album_art));
-        reactiveButtonAnimator.registerAlbumArt(findViewById(R.id.floating_album_art));
         reactiveButtonAnimator.registerAlbumArt(findViewById(R.id.liquid_art_center));
-        reactiveButtonAnimator.registerAlbumArt(findViewById(R.id.steel_album_art));
 
         reactiveButtonAnimator.registerPlayButton(btnPlayPause);
         reactiveButtonAnimator.registerPlayButton(stickyMiniPlayPause);
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.nwv2_btn_play_pause));
-        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.floating_btn_play_pause));
-        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.mini_bar_btn_play_pause));
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.retro_btn_play_pause));
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.liquid_btn_play_pause));
-        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.steel_btn_play_pause));
+        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.amber_btn_play_pause));
+        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.magenta_btn_play_pause));
+        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.magma_btn_play_pause));
 
         reactiveButtonAnimator.registerPillButton(btnMeterPower, iconMeterPower, textMeterPower, 0f, 18f);
         reactiveButtonAnimator.registerPillButton(btnMeterSwitch, iconMeterSwitch, textMeterSwitch, 95f, 18f);
@@ -1055,18 +1018,19 @@ public class MainActivity extends AppCompatActivity {
 
         // Attach tactile touch spring bounce across alternate UI stage buttons as well
         int[] extraBounceIds = {
-                R.id.floating_btn_prev, R.id.floating_btn_next, R.id.floating_btn_shuffle,
-                R.id.floating_btn_repeat, R.id.floating_btn_favorite, R.id.floating_btn_more,
-                R.id.floating_btn_collapse, R.id.mini_bar_btn_expand,
-                R.id.mini_bar_btn_prev, R.id.mini_bar_btn_next, R.id.mini_bar_btn_shuffle,
-                R.id.mini_bar_btn_repeat,
+                R.id.amber_btn_prev, R.id.amber_btn_next, R.id.amber_btn_shuffle,
+                R.id.amber_btn_repeat, R.id.amber_btn_favorite, R.id.amber_btn_more,
+                R.id.amber_btn_dsp_toggle,
+                R.id.magenta_btn_prev, R.id.magenta_btn_next, R.id.magenta_btn_shuffle,
+                R.id.magenta_btn_repeat, R.id.magenta_btn_favorite, R.id.magenta_btn_more,
+                R.id.magenta_pad_sub, R.id.magenta_pad_air, R.id.magenta_pad_mono, R.id.magenta_pad_mute,
+                R.id.magma_btn_prev, R.id.magma_btn_next, R.id.magma_btn_shuffle,
+                R.id.magma_btn_repeat, R.id.magma_btn_favorite, R.id.magma_btn_more,
+                R.id.magma_btn_tx, R.id.magma_btn_type_ab,
                 R.id.retro_btn_prev, R.id.retro_btn_next, R.id.retro_btn_shuffle,
                 R.id.retro_btn_repeat, R.id.retro_btn_favorite, R.id.retro_btn_more,
                 R.id.liquid_btn_prev, R.id.liquid_btn_next, R.id.liquid_btn_shuffle,
                 R.id.liquid_btn_repeat, R.id.liquid_btn_favorite, R.id.liquid_btn_more,
-                R.id.steel_btn_prev, R.id.steel_btn_next, R.id.steel_btn_shuffle,
-                R.id.steel_btn_repeat, R.id.steel_btn_favorite, R.id.steel_btn_more,
-                R.id.steel_btn_lyrics, R.id.steel_btn_ab_loop,
                 R.id.nwv2_btn_prev, R.id.nwv2_btn_next, R.id.nwv2_btn_shuffle,
                 R.id.nwv2_btn_repeat, R.id.nwv2_btn_favorite, R.id.nwv2_btn_more,
                 R.id.nwv2_btn_pro_analysis, R.id.nwv2_btn_neurobass_lab,
@@ -1104,6 +1068,11 @@ public class MainActivity extends AppCompatActivity {
         presetAdapter.setSelectedPreset(fxEngine.getCurrentPreset());
         recyclerPresets.setLayoutManager(
                 new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        recyclerPresets.setHasFixedSize(true);
+        if (recyclerPresets.getItemAnimator() instanceof SimpleItemAnimator) {
+            ((SimpleItemAnimator) recyclerPresets.getItemAnimator())
+                    .setSupportsChangeAnimations(false);
+        }
         recyclerPresets.setAdapter(presetAdapter);
 
         switchEqEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -1280,64 +1249,6 @@ public class MainActivity extends AppCompatActivity {
                     Toast.makeText(MainActivity.this,
                             enabled ? R.string.toast_anti_crackle_on : R.string.toast_anti_crackle_off,
                             Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
-        if (industrialFaderConsole != null) {
-            industrialFaderConsole.setOnConsoleFaderListener(new IndustrialFaderConsoleView.OnConsoleFaderListener() {
-                @Override
-                public void onEqBandGroupChanged(int groupIndex, float gainDb) {
-                    fxEngine.setFiveBandFaderDb(groupIndex, gainDb);
-                    if (equalizerView != null) {
-                        equalizerView.setBandsDb(fxEngine.getUiBandGainsDb());
-                    }
-                    if (presetAdapter != null) {
-                        presetAdapter.setSelectedPreset(EqPreset.CUSTOM);
-                    }
-                    if (switchEqEnabled != null && !switchEqEnabled.isChecked()) {
-                        switchEqEnabled.setChecked(true);
-                    }
-                    if (purificationSuiteView != null) {
-                        purificationSuiteView.syncFromEngine(
-                                fxEngine.getFiveBandFadersDb(),
-                                fxEngine.getCompressorRatio(),
-                                fxEngine.getCompressorThresholdDb(),
-                                fxEngine.isNoiseGateEnabled(),
-                                fxEngine.isNoiseReductionEnabled(),
-                                fxEngine.getPurificationBassBoostDb(),
-                                fxEngine.getTrebleClarityDb(),
-                                fxEngine.getStereoWidthPercent(),
-                                fxEngine.getLimiterCeilingDb(),
-                                fxEngine.isAutoGainEnabled(),
-                                fxEngine.getHpfHz(),
-                                fxEngine.getLpfHz(),
-                                fxEngine.getLatestBitDepth()
-                        );
-                    }
-                    syncHeroBassDriveUi();
-                    refreshEqFrequencyCurve();
-                }
-
-                @Override
-                public void onCompressorDriveChanged(float ratio, float thresholdDb) {
-                    fxEngine.setCompressorParams(ratio, thresholdDb);
-                    if (purificationSuiteView != null) {
-                        purificationSuiteView.syncFromEngine(
-                                fxEngine.getFiveBandFadersDb(),
-                                fxEngine.getCompressorRatio(),
-                                fxEngine.getCompressorThresholdDb(),
-                                fxEngine.isNoiseGateEnabled(),
-                                fxEngine.isNoiseReductionEnabled(),
-                                fxEngine.getPurificationBassBoostDb(),
-                                fxEngine.getTrebleClarityDb(),
-                                fxEngine.getStereoWidthPercent(),
-                                fxEngine.getLimiterCeilingDb(),
-                                fxEngine.isAutoGainEnabled(),
-                                fxEngine.getHpfHz(),
-                                fxEngine.getLpfHz(),
-                                fxEngine.getLatestBitDepth()
-                        );
-                    }
                 }
             });
         }
@@ -1636,16 +1547,8 @@ public class MainActivity extends AppCompatActivity {
                     fxEngine.isSpeakerOutputActive()
             );
         }
-        if (industrialFaderConsole != null) {
-            industrialFaderConsole.syncFromEngine(
-                    fxEngine.getFiveBandFadersDb(),
-                    fxEngine.getCompressorRatio(),
-                    // Real clip only, never clip||limiter
-                    snapFrameMs > 0L ? snapClip : fxEngine.isLatestRealClip()
-            );
-        }
         if (uiStyleController != null) {
-            uiStyleController.syncSteelGainKnobs();
+            uiStyleController.syncHardwareStageKnobs();
         }
         syncProStudioRackUi();
         refreshEqFrequencyCurve();
@@ -1655,9 +1558,7 @@ public class MainActivity extends AppCompatActivity {
         if (visualModeChipsContainer == null) return;
         visualModeChipsContainer.removeAllViews();
         float d = getResources().getDisplayMetrics().density;
-        boolean isSteel = uiStyleController != null
-                && uiStyleController.getCurrentMode() == UiStyleMode.INDUSTRIAL_STEEL;
-        UiStylePreferences.VisualMeterMode[] modes = UiStylePreferences.VisualMeterMode.values();
+        UiStylePreferences.VisualMeterMode[] modes = {UiStylePreferences.VisualMeterMode.DISCO_VU};
         TextView selectedChip = null;
 
         for (UiStylePreferences.VisualMeterMode mode : modes) {
@@ -1666,21 +1567,17 @@ public class MainActivity extends AppCompatActivity {
 
             TextView chip = new TextView(this);
             chip.setText(mode.shortTitleRes);
-            chip.setTextSize(isSteel ? 10.5f : 11.5f);
-            chip.setTypeface(null, active || isSteel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            chip.setTextSize(11.5f);
+            chip.setTypeface(null, active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
             chip.setGravity(Gravity.CENTER);
-            chip.setMinHeight(Math.round((isSteel ? 31 : 36) * d));
+            chip.setMinHeight(Math.round(36 * d));
             chip.setPadding(
-                    Math.round((isSteel ? 10 : 12) * d),
+                    Math.round(12 * d),
                     Math.round(3 * d),
-                    Math.round((isSteel ? 10 : 12) * d),
+                    Math.round(12 * d),
                     Math.round(3 * d));
 
-            if (isSteel) {
-                chip.setBackground(SteelHardwareDrawables.createChipKeycap(d, active));
-                chip.setTextColor(active ? 0xFF211104 : 0xFFE2E8F0);
-                chip.setShadowLayer(0f, 0f, 0f, 0);
-            } else if (active) {
+            if (active) {
                 int core = NeonPalette.lerpColor(modePal.primaryNeon, 0xFFFFFFFF, 0.36f);
                 int edge = NeonPalette.lerpColor(modePal.primaryNeon, 0xFF060914, 0.28f);
                 android.graphics.drawable.GradientDrawable halo = new android.graphics.drawable.GradientDrawable();
@@ -1712,7 +1609,7 @@ public class MainActivity extends AppCompatActivity {
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(Math.round((isSteel ? 5 : 7) * d));
+            lp.setMarginEnd(Math.round(7 * d));
             chip.setLayoutParams(lp);
 
             chip.setOnClickListener(v -> {
@@ -1762,6 +1659,11 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         recyclerTracks.setLayoutManager(new LinearLayoutManager(this));
+        recyclerTracks.setHasFixedSize(true);
+        if (recyclerTracks.getItemAnimator() instanceof SimpleItemAnimator) {
+            ((SimpleItemAnimator) recyclerTracks.getItemAnimator())
+                    .setSupportsChangeAnimations(false);
+        }
         recyclerTracks.setItemViewCacheSize(12);
         recyclerTracks.setAdapter(trackAdapter);
 
@@ -2125,9 +2027,6 @@ public class MainActivity extends AppCompatActivity {
                     @Override public void onUserSeekingChanged(boolean seeking) {
                         isUserSeeking = seeking;
                     }
-                    @Override public void onFloatingCollapsedChanged(boolean collapsed) {
-                        updatePlaybackProgress();
-                    }
                     @Override public void onTrebleKnobChanged(int treblePercent) {
                         float gainDb = AudioFxEngine.MIN_GAIN_DB
                                 + (treblePercent / 100f) * (AudioFxEngine.MAX_GAIN_DB - AudioFxEngine.MIN_GAIN_DB);
@@ -2287,7 +2186,6 @@ public class MainActivity extends AppCompatActivity {
         UiStyleSwitcherSheet.show(
                 this,
                 uiStylePreferences.getActiveStyle(),
-                uiStyleController.isFloatingCollapsed(),
                 uiStyleController.isShowEqDeck(),
                 new UiStyleSwitcherSheet.OnStudioActionListener() {
                     @Override
@@ -2316,11 +2214,6 @@ public class MainActivity extends AppCompatActivity {
                         updateFilterTabsUi();
                         updateShuffleAndRepeatUi();
                         updateAbLoopUi();
-                    }
-
-                    @Override
-                    public void onToggleFloatingCollapsed(boolean collapsed) {
-                        uiStyleController.setFloatingCollapsed(collapsed);
                     }
 
                     @Override
@@ -2431,10 +2324,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void requestInitialPermissionsIfNeeded() {
-        String[] missing = PermissionHelper.getAllMissingPermissions(this, false);
-        if (missing.length > 0) {
-            permissionLauncher.launch(missing);
-        }
+        // 6.2.20: only the audio-library permission is requested at startup,
+        // and only once ever. Optional permissions (notifications, Bluetooth,
+        // microphone) are requested contextually, never on every open.
+        if (PermissionHelper.hasAudioReadPermission(this)) return;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("powermusic_permissions", MODE_PRIVATE);
+        if (prefs.getBoolean("audio_permission_requested", false)) return;
+        prefs.edit().putBoolean("audio_permission_requested", true).apply();
+        permissionLauncher.launch(new String[]{PermissionHelper.getAudioReadPermission()});
     }
 
     private void requestAudioLibraryPermissions() {
@@ -2447,16 +2345,17 @@ public class MainActivity extends AppCompatActivity {
             startActivity(intent);
             return;
         }
-        String[] missing = PermissionHelper.getAllMissingPermissions(this, false);
-        if (missing.length > 0) {
-            permissionLauncher.launch(missing);
+        if (!PermissionHelper.hasAudioReadPermission(this)) {
+            getSharedPreferences("powermusic_permissions", MODE_PRIVATE)
+                    .edit().putBoolean("audio_permission_requested", true).apply();
+            permissionLauncher.launch(new String[]{audioPerm});
         } else {
             refreshLibrary(true);
         }
     }
 
     private void requestPermissionsWithVisualizer() {
-        String[] missing = PermissionHelper.getAllMissingPermissions(this, true);
+        String[] missing = PermissionHelper.getAudioAndRecordMissingPermissions(this);
         if (missing.length > 0) {
             permissionLauncher.launch(missing);
         } else {
@@ -2700,6 +2599,10 @@ public class MainActivity extends AppCompatActivity {
             lp.height = targetHeight;
             recyclerTracks.setLayoutParams(lp);
         }
+        // setHasFixedSize(true) stops adapter updates from re-measuring the
+        // list; height here is count-driven (WRAP_CONTENT <= 5), so request
+        // the layout pass explicitly after every submit.
+        recyclerTracks.requestLayout();
         recyclerTracks.setNestedScrollingEnabled(nested);
     }
 
@@ -2947,9 +2850,6 @@ public class MainActivity extends AppCompatActivity {
                 heroBitrateBadge.setText(enriched.getBitrateBadgeText());
                 if (discoVuGlassView != null) {
                     discoVuGlassView.setSampleRateHz(enriched.getSampleRateHz());
-                }
-                if (uiStyleController != null) {
-                    uiStyleController.updateSteelTrackMetadata(enriched);
                 }
             }
         });
@@ -4272,14 +4172,14 @@ public class MainActivity extends AppCompatActivity {
         TextView trackInfoText = sheetView.findViewById(R.id.sheet_track_info_text);
         if (activeTrack != null) {
             trackInfoText.setText(String.format(Locale.US,
-                    "Title: %s\nArtist: %s\nFolder: %s\nFormat: %s  (%s)\nBitrate: %s  •  Sample Rate: %d Hz\nSize: %s",
+                    "Title: %s\nArtist: %s\nFolder: %s\nFormat: %s  (%s)\nBitrate: %s  •  Sample Rate: %s\nSize: %s",
                     activeTrack.getTitle(),
                     activeTrack.getArtist(),
                     activeTrack.getFolderName(),
                     activeTrack.getFormat(),
                     activeTrack.getMimeType(),
                     activeTrack.getBitrateBadgeText(),
-                    activeTrack.getSampleRateHz(),
+                    activeTrack.getSampleRateHz() > 0 ? activeTrack.getSampleRateHz() + " Hz" : "--",
                     TimeFormatter.formatFileSize(activeTrack.getSizeBytes())
             ));
         } else {
@@ -4392,9 +4292,6 @@ public class MainActivity extends AppCompatActivity {
     private void updateVisualMetersUi() {
         boolean isNeonV2 = uiStyleController != null
                 && uiStyleController.getCurrentMode() == UiStyleMode.NEON_WAVE_V2;
-        boolean collapsedMini = uiStyleController != null
-                && uiStyleController.getCurrentMode() == UiStyleMode.FLOATING_MINI
-                && uiStyleController.isFloatingCollapsed();
 
         boolean isDiscoClub = visualMetersEnabled
                 && visualMeterMode == UiStylePreferences.VisualMeterMode.DISCO_MODE;
@@ -4404,7 +4301,6 @@ public class MainActivity extends AppCompatActivity {
                 && (visualMeterMode == UiStylePreferences.VisualMeterMode.SIDE_LED
                 || visualMeterMode == UiStylePreferences.VisualMeterMode.CYBERPUNK
                 || isDiscoClub)
-                && !collapsedMini
                 && !isNeonV2;
         boolean showDiscoVu = visualMetersEnabled
                 && (visualMeterMode == UiStylePreferences.VisualMeterMode.DISCO_VU
@@ -4523,28 +4419,22 @@ public class MainActivity extends AppCompatActivity {
         if (uiStyleController != null) {
             uiStyleController.updateNeonWaveV2DiscoBadge(isDiscoClub);
         }
-        boolean isSteelMode = uiStyleController != null
-                && uiStyleController.getCurrentMode() == UiStyleMode.INDUSTRIAL_STEEL;
-        if (isSteelMode) {
-            uiStyleController.updateIndustrialMeterChrome(visualMetersEnabled, isDiscoClub);
-        } else {
-            if (iconMeterPower != null) {
-                iconMeterPower.setColorFilter(visualMetersEnabled
-                        ? ContextCompat.getColor(this, R.color.neon_cyan)
-                        : ContextCompat.getColor(this, R.color.text_muted));
-            }
-            if (btnMeterPower != null) {
-                btnMeterPower.setAlpha(visualMetersEnabled ? 1.0f : 0.72f);
-            }
-            if (iconMeterSwitch != null) {
-                iconMeterSwitch.setColorFilter(visualMeterMode.getPalette().primaryNeon);
-            }
-            if (btnMeterSwitch != null) {
-                btnMeterSwitch.setAlpha(visualMetersEnabled ? 1.0f : 0.72f);
-            }
-            if (btnDiscoModeToggle != null) {
-                btnDiscoModeToggle.setAlpha(isDiscoClub ? 1.0f : 0.85f);
-            }
+        if (iconMeterPower != null) {
+            iconMeterPower.setColorFilter(visualMetersEnabled
+                    ? ContextCompat.getColor(this, R.color.neon_cyan)
+                    : ContextCompat.getColor(this, R.color.text_muted));
+        }
+        if (btnMeterPower != null) {
+            btnMeterPower.setAlpha(visualMetersEnabled ? 1.0f : 0.72f);
+        }
+        if (iconMeterSwitch != null) {
+            iconMeterSwitch.setColorFilter(visualMeterMode.getPalette().primaryNeon);
+        }
+        if (btnMeterSwitch != null) {
+            btnMeterSwitch.setAlpha(visualMetersEnabled ? 1.0f : 0.72f);
+        }
+        if (btnDiscoModeToggle != null) {
+            btnDiscoModeToggle.setAlpha(isDiscoClub ? 1.0f : 0.85f);
         }
 
         if (wasDiscoClub && !isDiscoClub) {
@@ -4595,7 +4485,6 @@ public class MainActivity extends AppCompatActivity {
         if (purificationSuiteView != null) purificationSuiteView.setPlaying(discoActive);
         // Compressor backlight lamps follow real playback in every mode (6.2.18)
         if (purificationSuiteView != null) purificationSuiteView.setCompressorLampPlaying(playing);
-        if (industrialFaderConsole != null) industrialFaderConsole.setCompressorLampPlaying(playing);
         if (proStudioRackView != null) proStudioRackView.setCompressorLampPlaying(playing);
         if (speakerMetricsView != null) speakerMetricsView.setPlaying(discoActive || studioActive);
         if (studioQuadMeterView != null) studioQuadMeterView.setPlaying(studioActive);
@@ -4792,7 +4681,10 @@ public class MainActivity extends AppCompatActivity {
             snapLeftVuPeakHoldDb = frame.leftVuPeakHoldDb;
             snapRightVuPeakHoldDb = frame.rightVuPeakHoldDb;
             snapRmsDbfsShort = frame.rmsDbfsShort;
-            snapMasterVuDb = frame.rmsDbfsShort - AudioSpectrumTapProcessor.VU_REFERENCE_DBFS;
+            // Master VU straight from the tap (tau 65 ms mean channel
+            // power, already clamped -48..+12 by the tap; clamp again
+            // defensively). Not rmsDbfsShort re-referenced, not max(L,R).
+            snapMasterVuDb = Math.max(-48f, Math.min(12f, frame.masterVuDb));
             snapBassDb = frame.bassPowerDb;
             snapBassEnergy = frame.bassEnergy;
             snapBassPercent = frame.bassPowerPercent;
@@ -4931,9 +4823,9 @@ public class MainActivity extends AppCompatActivity {
         int bassPctU = snapFresh ? snapBassPercent : fxEngine.getLatestBassPowerPercent();
         float leftVuU = snapFresh ? snapLeftVuDb : fxEngine.getLatestLeftAvgDb();
         float rightVuU = snapFresh ? snapRightVuDb : fxEngine.getLatestRightAvgDb();
-        float masterVuU = snapFresh ? snapMasterVuDb
+        float masterVuU = Math.max(-48f, Math.min(12f, snapFresh ? snapMasterVuDb
                 : (float) (10.0 * Math.log10(
-                        (Math.pow(10.0, leftVuU / 10.0) + Math.pow(10.0, rightVuU / 10.0)) / 2.0));
+                        (Math.pow(10.0, leftVuU / 10.0) + Math.pow(10.0, rightVuU / 10.0)) / 2.0))));
         boolean realClipU = snapFresh ? snapClip : fxEngine.isLatestRealClip();
         boolean signalActiveU = snapFresh ? snapSignalActive
                 : (leftVuU > -47f || rightVuU > -47f);
@@ -5068,10 +4960,6 @@ public class MainActivity extends AppCompatActivity {
                     bassDbU,
                     bars);
         }
-        if (industrialFaderConsole != null && industrialFaderConsole.getVisibility() == View.VISIBLE
-                && realClipU) {
-            industrialFaderConsole.setClipActive(true);
-        }
         if (speakerMetricsView != null && speakerMetricsView.getVisibility() == View.VISIBLE) {
             fxEngine.computeSpeakerFrequencyResponseCurve(tempSpeakerResponseCurve);
             speakerMetricsView.setHearingDosePercentEst(fxEngine.getHearingDosePercent());
@@ -5197,6 +5085,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (reactiveButtonAnimator != null) {
             reactiveButtonAnimator.stop();
+        }
+        if (hapticBassSync != null) {
+            hapticBassSync.shutdown();
         }
         if (resourceOptimizer != null) {
             resourceOptimizer.removeListener(optimizerListener);
@@ -5429,15 +5320,14 @@ public class MainActivity extends AppCompatActivity {
         // negotiated A2DP config (unknown stays unknown, never guessed),
         // localized as one line with bidi-isolated numbers/units.
         String btBadge = null;
-        if (AudioFxEngine.DEVICE_BLUETOOTH.equals(activeKey)
-                && android.os.Build.VERSION.SDK_INT >= 31
-                && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            // Codec cannot be read without the permission: say so clearly
-            // instead of a silent "Unknown".
-            btBadge = getString(R.string.bt_bluetooth) + " \u2022 "
-                    + getString(R.string.bt_permission_hint);
-        } else if (AudioFxEngine.DEVICE_BLUETOOTH.equals(activeKey)) {
+        if (AudioFxEngine.DEVICE_BLUETOOTH.equals(activeKey)) {
+            // 6.2.21: BLUETOOTH_CONNECT only gates reading the negotiated
+            // codec name; playback and every meter work without it. Never
+            // nag for it in the strip (the long hint also squeezed the LED
+            // meter): without the permission the codec honestly reads
+            // "Unknown". The permission is only requested from the
+            // permissions sheet when the user explicitly asks.
+
             btBadge = LanguageHelper.formatBluetoothBadge(this,
                     fxEngine.getBluetoothCodecName(),
                     fxEngine.getBluetoothChannelMode(),
@@ -5502,10 +5392,12 @@ public class MainActivity extends AppCompatActivity {
             activePlay = findViewById(R.id.retro_btn_play_pause);
         } else if (mode == UiStyleMode.LIQUID_GLASS) {
             activePlay = findViewById(R.id.liquid_btn_play_pause);
-        } else if (mode == UiStyleMode.INDUSTRIAL_STEEL) {
-            activePlay = findViewById(R.id.steel_btn_play_pause);
-        } else if (mode == UiStyleMode.FLOATING_MINI) {
-            return false;
+        } else if (mode == UiStyleMode.AMBER_EMBER) {
+            activePlay = findViewById(R.id.amber_btn_play_pause);
+        } else if (mode == UiStyleMode.MAGENTA_BIG_KNOB) {
+            activePlay = findViewById(R.id.magenta_btn_play_pause);
+        } else if (mode == UiStyleMode.MAGMA_TUBE_RACK) {
+            activePlay = findViewById(R.id.magma_btn_play_pause);
         }
         float d = getResources().getDisplayMetrics().density;
         if (activePlay != null && activePlay.isShown() && activePlay.getHeight() > 0 && rootScroll != null) {
@@ -5519,9 +5411,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateStickyMiniPlayerVisibility() {
         if (stickyMiniBar == null) return;
-        boolean floatingMode = uiStyleController != null
-                && uiStyleController.getCurrentMode() == UiStyleMode.FLOATING_MINI;
-        boolean shouldShow = isScrolledPastHero && activeTrack != null && !floatingMode;
+        boolean shouldShow = isScrolledPastHero && activeTrack != null;
         int targetVis = shouldShow ? View.VISIBLE : View.GONE;
         if (stickyMiniBar.getVisibility() != targetVis) {
             stickyMiniBar.setVisibility(targetVis);
@@ -5809,14 +5699,14 @@ public class MainActivity extends AppCompatActivity {
         String losslessVerdict = fxEngine.evaluateTrackLosslessVerdict(track);
         int cutoffHz = fxEngine.getLatestEstimatedCutoffHz();
         String msg = String.format(Locale.US,
-                "Track: %s\nArtist: %s\nFolder: %s\n\nFormat: %s (%s)\nBitrate: %s  •  Sample Rate: %d Hz\nSpectrum Audit: %s (heuristic EST, HF Cutoff ~%.1f kHz)\nFile Size: %s\n\nOutput Hardware: %s\nEQ Preset: %s (EQ %s)\nSub-Bass Drive: %d%%  •  3D: %d%%\nLoudness: %d%%  •  %s\n8D Orbit: %s  •  Crossfade: %ds (%s)\nStems (V/I/B): %d%% / %d%% / %d%%\nResource Tier: %s",
+                "Track: %s\nArtist: %s\nFolder: %s\n\nFormat: %s (%s)\nBitrate: %s  •  Sample Rate: %s\nSpectrum Audit: %s (heuristic EST, HF Cutoff ~%.1f kHz)\nFile Size: %s\n\nOutput Hardware: %s\nEQ Preset: %s (EQ %s)\nSub-Bass Drive: %d%%  •  3D: %d%%\nLoudness: %d%%  •  %s\n8D Orbit: %s  •  Crossfade: %ds (%s)\nStems (V/I/B): %d%% / %d%% / %d%%\nResource Tier: %s",
                 track.getTitle(),
                 track.getArtist(),
                 track.getFolderName(),
                 track.getFormat(),
                 track.getMimeType(),
                 track.getBitrateBadgeText(),
-                track.getSampleRateHz(),
+                track.getSampleRateHz() > 0 ? track.getSampleRateHz() + " Hz" : "--",
                 losslessVerdict,
                 cutoffHz / 1000f,
                 TimeFormatter.formatFileSize(track.getSizeBytes()),

@@ -7,6 +7,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.powermusic.R;
 import com.powermusic.model.EqPreset;
@@ -16,6 +17,9 @@ import java.util.Arrays;
 import java.util.List;
 
 public class PresetAdapter extends RecyclerView.Adapter<PresetAdapter.PresetViewHolder> {
+    private static final String PAYLOAD_SELECTION = "payload_selection";
+    private static final String PAYLOAD_STYLE = "payload_style";
+
     public interface OnPresetClickListener {
         void onPresetSelected(EqPreset preset);
     }
@@ -25,6 +29,7 @@ public class PresetAdapter extends RecyclerView.Adapter<PresetAdapter.PresetView
     private EqPreset selectedPreset = EqPreset.ELECTRONIC;
     private NeonPalette activePalette = NeonPalette.DEFAULT;
     private com.powermusic.ui.theme.UiStyleMode uiStyleMode = com.powermusic.ui.theme.UiStyleMode.NEON_COSMIC;
+    private RecyclerView recyclerView;
 
     public PresetAdapter(OnPresetClickListener listener) {
         this.listener = listener;
@@ -35,22 +40,57 @@ public class PresetAdapter extends RecyclerView.Adapter<PresetAdapter.PresetView
         int oldPos = presets.indexOf(this.selectedPreset);
         int newPos = presets.indexOf(preset);
         this.selectedPreset = preset;
-        if (oldPos >= 0) notifyItemChanged(oldPos);
-        if (newPos >= 0) notifyItemChanged(newPos);
+        if (oldPos >= 0) notifyItemChanged(oldPos, PAYLOAD_SELECTION);
+        if (newPos >= 0) notifyItemChanged(newPos, PAYLOAD_SELECTION);
     }
 
     public void setThemePalette(NeonPalette palette) {
         NeonPalette next = palette != null ? palette : NeonPalette.DEFAULT;
-        if (this.activePalette == next) return;
+        if (this.activePalette.primaryNeon == next.primaryNeon
+                && this.activePalette.secondaryNeon == next.secondaryNeon
+                && this.activePalette.cardGlassStart == next.cardGlassStart) {
+            return;
+        }
         this.activePalette = next;
-        notifyDataSetChanged();
+        notifyVisibleRangeChanged(PAYLOAD_STYLE);
     }
 
     public void setUiStyleMode(com.powermusic.ui.theme.UiStyleMode mode) {
         com.powermusic.ui.theme.UiStyleMode next = mode != null ? mode : com.powermusic.ui.theme.UiStyleMode.NEON_COSMIC;
         if (this.uiStyleMode == next) return;
         this.uiStyleMode = next;
-        notifyDataSetChanged();
+        notifyVisibleRangeChanged(PAYLOAD_STYLE);
+    }
+
+    @Override
+    public void onAttachedToRecyclerView(@NonNull RecyclerView rv) {
+        super.onAttachedToRecyclerView(rv);
+        recyclerView = rv;
+    }
+
+    @Override
+    public void onDetachedFromRecyclerView(@NonNull RecyclerView rv) {
+        if (recyclerView == rv) recyclerView = null;
+        super.onDetachedFromRecyclerView(rv);
+    }
+
+    /** Payload rebind of visible tiles only; off-screen tiles rebind on scroll. */
+    private void notifyVisibleRangeChanged(String payload) {
+        if (presets.isEmpty()) return;
+        RecyclerView.LayoutManager lm = recyclerView != null
+                ? recyclerView.getLayoutManager() : null;
+        if (lm instanceof LinearLayoutManager) {
+            LinearLayoutManager llm = (LinearLayoutManager) lm;
+            int first = llm.findFirstVisibleItemPosition();
+            int last = llm.findLastVisibleItemPosition();
+            if (first >= 0 && last >= first) {
+                first = Math.min(first, presets.size() - 1);
+                last = Math.min(last, presets.size() - 1);
+                notifyItemRangeChanged(first, last - first + 1, payload);
+                return;
+            }
+        }
+        notifyItemRangeChanged(0, presets.size(), payload);
     }
 
     @NonNull
@@ -61,13 +101,29 @@ public class PresetAdapter extends RecyclerView.Adapter<PresetAdapter.PresetView
     }
 
     @Override
+    public void onBindViewHolder(
+            @NonNull PresetViewHolder holder,
+            int position,
+            @NonNull java.util.List<Object> payloads) {
+        if (!payloads.isEmpty()) {
+            // Selection/style payload: icon and label are unchanged.
+            bindStyleOnly(holder, presets.get(position));
+            return;
+        }
+        onBindViewHolder(holder, position);
+    }
+
+    @Override
     public void onBindViewHolder(@NonNull PresetViewHolder holder, int position) {
         EqPreset preset = presets.get(position);
-        boolean isSelected = preset == selectedPreset;
-        float density = holder.itemView.getResources().getDisplayMetrics().density;
-
         holder.iconView.setImageResource(preset.getIconRes());
         holder.labelView.setText(preset.getTitleRes());
+        bindStyleOnly(holder, preset);
+    }
+
+    private void bindStyleOnly(@NonNull PresetViewHolder holder, EqPreset preset) {
+        boolean isSelected = preset == selectedPreset;
+        float density = holder.itemView.getResources().getDisplayMetrics().density;
 
         if (uiStyleMode == com.powermusic.ui.theme.UiStyleMode.RETRO_VINYL) {
             android.graphics.drawable.GradientDrawable bg = holder.cachedStyleBg;

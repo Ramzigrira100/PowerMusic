@@ -20,6 +20,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Interactive 3-frequency Ear-Balance Acoustic Calibration wizard (500Hz / 2kHz / 6kHz):
@@ -60,7 +61,10 @@ public final class EarCalibrationDialog {
         final float dp = context.getResources().getDisplayMetrics().density;
         final int[] votes = new int[FREQ_STEPS_HZ.length];
         final int[] stepIndex = {0};
-        final boolean[] cancelled = {false};
+        // Written on the main thread (dismiss), read on the audio thread:
+        // AtomicBoolean gives the visibility a plain boolean[] lacks.
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        final AtomicBoolean tonePlaying = new AtomicBoolean(false);
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -150,22 +154,44 @@ public final class EarCalibrationDialog {
         };
         refreshStep.run();
 
+        // One tone pair at a time: play + vote controls stay disabled
+        // while a tone is sounding, so rapid taps cannot queue/stack
+        // overlapping tones on the shared audio executor.
         Runnable playPair = () -> {
+            if (!tonePlaying.compareAndSet(false, true)) return;
             final int freq = FREQ_STEPS_HZ[stepIndex[0]];
             btnPlayTone.setEnabled(false);
-            audioExecutor.execute(() -> {
-                playStereoTonePair(freq, cancelled);
-                mainHandler.post(() -> {
-                    if (!cancelled[0]) {
-                        btnPlayTone.setEnabled(true);
-                    }
+            btnLeftLouder.setEnabled(false);
+            btnEqual.setEnabled(false);
+            btnRightLouder.setEnabled(false);
+            try {
+                audioExecutor.execute(() -> {
+                    playStereoTonePair(freq, cancelled);
+                    tonePlaying.set(false);
+                    mainHandler.post(() -> {
+                        if (!cancelled.get()) {
+                            btnPlayTone.setEnabled(true);
+                            btnLeftLouder.setEnabled(true);
+                            btnEqual.setEnabled(true);
+                            btnRightLouder.setEnabled(true);
+                        }
+                    });
                 });
-            });
+            } catch (Throwable rejected) {
+                tonePlaying.set(false);
+                if (!cancelled.get()) {
+                    btnPlayTone.setEnabled(true);
+                    btnLeftLouder.setEnabled(true);
+                    btnEqual.setEnabled(true);
+                    btnRightLouder.setEnabled(true);
+                }
+            }
         };
 
         btnPlayTone.setOnClickListener(v -> playPair.run());
 
         android.view.View.OnClickListener voteHandler = v -> {
+            if (tonePlaying.get()) return;
             int vote = 0;
             if (v == btnLeftLouder) vote = -1;
             else if (v == btnRightLouder) vote = 1;
@@ -189,12 +215,12 @@ public final class EarCalibrationDialog {
         btnEqual.setOnClickListener(voteHandler);
         btnRightLouder.setOnClickListener(voteHandler);
 
-        dialog.setOnDismissListener(d -> cancelled[0] = true);
+        dialog.setOnDismissListener(d -> cancelled.set(true));
         dialog.setContentView(root);
         dialog.show();
     }
 
-    private static void playStereoTonePair(int freqHz, boolean[] cancelled) {
+    private static void playStereoTonePair(int freqHz, AtomicBoolean cancelled) {
         AudioTrack track = null;
         try {
             int halfSecSamples = SAMPLE_RATE / 2;
@@ -232,10 +258,10 @@ public final class EarCalibrationDialog {
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build();
             track.write(pcm, 0, pcm.length);
-            if (!cancelled[0]) {
+            if (!cancelled.get()) {
                 track.play();
                 long waitUntil = System.currentTimeMillis() + 1220L;
-                while (!cancelled[0] && System.currentTimeMillis() < waitUntil) {
+                while (!cancelled.get() && System.currentTimeMillis() < waitUntil) {
                     Thread.sleep(60L);
                 }
             }

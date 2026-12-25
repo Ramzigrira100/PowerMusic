@@ -140,16 +140,26 @@ public class DiscoVuGlassView extends View {
     private final float[] targetSpec = new float[SPEC_COLS];
     private final float[] currentSpec = new float[SPEC_COLS];
     private final float[] peakSpec = new float[SPEC_COLS];
+    // Spectrum peak caps stored in dBFS (bars are (dBFS+60)/60), hang 1.5 s,
+    // fall 12 dB/s; peakSpec[] is the derived norm for drawing only.
+    private final float[] peakSpecDb = new float[SPEC_COLS];
+    private final long[] peakSpecHangUntilMs = new long[SPEC_COLS];
 
     private boolean isPlaying = false;
-    private float targetLeft = 0.06f;
-    private float targetRight = 0.06f;
-    private float targetPeakLeft = 0.06f;
-    private float targetPeakRight = 0.06f;
-    private float currentLeft = 0.06f;
-    private float currentRight = 0.06f;
-    private float peakHoldLeft = 0.06f;
-    private float peakHoldRight = 0.06f;
+    private float targetLeft = 0f;
+    private float targetRight = 0f;
+    private float targetPeakLeft = 0f;
+    private float targetPeakRight = 0f;
+    private float currentLeft = 0f;
+    private float currentRight = 0f;
+    // Dial peak markers stored in VU dB, hang 1.5 s, fall 12 dB/s (tap pattern);
+    // peakHoldLeft/Right are the derived unified-scale norms for drawing.
+    private float peakHoldDbLeft = -48f;
+    private float peakHoldDbRight = -48f;
+    private long peakHangUntilLeftMs = 0L;
+    private long peakHangUntilRightMs = 0L;
+    private float peakHoldLeft = 0f;
+    private float peakHoldRight = 0f;
 
     private float leftAvgDb = -48.0f;
     private float rightAvgDb = -48.0f;
@@ -189,6 +199,8 @@ public class DiscoVuGlassView extends View {
     private float targetBassLevel = 0f;
     private float currentBassLevel = 0f;
     private float peakBassHold = 0f;
+    private float peakBassHoldDb = -48f; // bass VU-referenced dB, hang+12 dB/s
+    private long peakBassHangUntilMs = 0L;
     private float bassPowerNorm = 0f;
     private float liveBassDb = -48.0f;
     private float outputVolumeScale = 1.0f;
@@ -390,9 +402,10 @@ public class DiscoVuGlassView extends View {
         bassPctPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
 
         for (int i = 0; i < SPEC_COLS; i++) {
-            targetSpec[i] = 0.08f;
-            currentSpec[i] = 0.08f;
-            peakSpec[i] = 0.10f;
+            targetSpec[i] = 0f;
+            currentSpec[i] = 0f;
+            peakSpec[i] = 0f;
+            peakSpecDb[i] = -60f;
         }
     }
 
@@ -436,8 +449,13 @@ public class DiscoVuGlassView extends View {
     }
 
     public void setGainKnobs(float gainLDb, float gainRDb) {
-        this.gainLDb = Math.max(-12f, Math.min(18f, gainLDb));
-        this.gainRDb = Math.max(-12f, Math.min(18f, gainRDb));
+        // 6.2.21: do not overwrite the gain knob currently being dragged.
+        if (activeTouchKnob != TOUCH_GAIN_L) {
+            this.gainLDb = Math.max(-12f, Math.min(18f, gainLDb));
+        }
+        if (activeTouchKnob != TOUCH_GAIN_R) {
+            this.gainRDb = Math.max(-12f, Math.min(18f, gainRDb));
+        }
         if (isShown()) invalidate();
     }
 
@@ -498,7 +516,7 @@ public class DiscoVuGlassView extends View {
 
     /**
      * leftAvgDb/rightAvgDb are per-channel VU units from the unified tap
-     * (0 VU = -10.5 dBFS RMS, true stereo: each from its own samples).
+     * (0 VU = -18 dBFS RMS, true stereo: each from its own samples).
      * clipDetected must be frame.clipDetected (real sample/TP clip) ONLY:
      * feeding limiter activity here lights CLIP continuously at low AVG.
      * CLIP stays lit exactly 200 ms after the last clip input, then off.
@@ -567,9 +585,10 @@ public class DiscoVuGlassView extends View {
         float clampedBass = Math.max(0f, Math.min(1f, bassEnergy));
         float clampedLeft = Math.max(0f, Math.min(1f, leftLevel));
         float clampedRight = Math.max(0f, Math.min(1f, rightLevel));
-        if (outputVolumeScale <= 0.005f) {
-            this.targetBassLevel = 0f;
-        } else if (liveBassDb > -47f) {
+        // 6.2.21: bass level is digital, pre-volume. Gating it on the phone
+        // STREAM_MUSIC index zeroed the meter on Bluetooth when the headset
+        // gain is independent (absolute volume off) yet audio is loud.
+        if (liveBassDb > -47f) {
             this.targetBassLevel = Math.max(0f, Math.min(1f,
                     com.powermusic.audio.AudioSpectrumTapProcessor.bassDbToScaleNorm(liveBassDb)));
         } else {
@@ -658,6 +677,7 @@ public class DiscoVuGlassView extends View {
     @Override
     protected void onDetachedFromWindow() {
         removeCallbacks(frameRunnable);
+        activeTouchKnob = TOUCH_NONE;
         super.onDetachedFromWindow();
     }
 
@@ -673,161 +693,99 @@ public class DiscoVuGlassView extends View {
         float dialY = h * 0.36f;
         float dialR = Math.max(w * 0.34f, h * 0.38f);
 
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
+        if (themeSkin == UiStyleMode.AMBER_EMBER) {
             outerGlassPaint.setShader(new LinearGradient(
                     0, 0, w, h,
-                    new int[]{0xF2272C33, 0xF21B1F24, 0xF5121519},
+                    new int[]{0xF4181C22, 0xF4111419, 0xF60B0D11},
                     null,
                     Shader.TileMode.CLAMP
             ));
             outerRimPaint.setShader(new LinearGradient(
                     0, 0, w, h,
-                    new int[]{0xFF7B848E, 0xFF475569, 0xFF6B7280},
+                    new int[]{0xFF3E4550, 0xFFFF6A1A, 0xFF3E4550},
                     null,
                     Shader.TileMode.CLAMP
             ));
-            innerBevelPaint.setColor(0x559CA3AF);
+            innerBevelPaint.setColor(0x44FF6A1A);
             dialBgLeftPaint.setShader(new RadialGradient(
                     w * 0.27f, dialY, dialR,
-                    new int[]{0xFFFDF3DC, 0xFFE6CE9F, 0xFFB89B6A},
-                    new float[]{0f, 0.58f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            dialBgRightPaint.setShader(new RadialGradient(
-                    w * 0.73f, dialY, dialR,
-                    new int[]{0xFFFCE7C8, 0xFFFCA5A5, 0xFFDC2626},
-                    new float[]{0f, 0.55f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            dialBorderPaint.setColor(0xCC6B5335);
-            specTrayPaint.setColor(0xEE070503);
-            specTrayBorderPaint.setColor(0x9970583A);
-            pillBgPaint.setColor(0xE816191E);
-            pillBorderPaint.setColor(0x995A636E);
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
-            outerGlassPaint.setShader(new LinearGradient(
-                    0, 0, w, h,
-                    new int[]{0xF4180405, 0xF40D0203, 0xF6070101},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            outerRimPaint.setShader(new LinearGradient(
-                    0, 0, w, h,
-                    new int[]{0xFFEF4444, 0xFFF97316, 0xFFDC2626},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            innerBevelPaint.setColor(0x55EF4444);
-            dialBgLeftPaint.setShader(new RadialGradient(
-                    w * 0.27f, dialY, dialR,
-                    new int[]{0xCC3B0909, 0xD81A0404, 0xEE080101},
+                    new int[]{0xCC281810, 0xD8140F0D, 0xEE090A0D},
                     new float[]{0f, 0.56f, 1f},
                     Shader.TileMode.CLAMP
             ));
             dialBgRightPaint.setShader(new RadialGradient(
                     w * 0.73f, dialY, dialR,
-                    new int[]{0xCC450A0A, 0xD81D0404, 0xEE080101},
+                    new int[]{0xCC2C1A10, 0xD8140F0D, 0xEE090A0D},
                     new float[]{0f, 0.56f, 1f},
                     Shader.TileMode.CLAMP
             ));
-            dialBorderPaint.setColor(0xCCEF4444);
-            specTrayPaint.setColor(0xDC0B0202);
-            specTrayBorderPaint.setColor(0xAAEF4444);
-            pillBgPaint.setColor(0xE0140304);
-            pillBorderPaint.setColor(0xBBF97316);
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
+            dialBorderPaint.setColor(0xBBFF6A1A);
+            specTrayPaint.setColor(0xE80A0C10);
+            specTrayBorderPaint.setColor(0x88FF8E3C);
+            pillBgPaint.setColor(0xE814171D);
+            pillBorderPaint.setColor(0x88FF6A1A);
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
             outerGlassPaint.setShader(new LinearGradient(
                     0, 0, w, h,
-                    new int[]{0xEE0B081B, 0xF0060410, 0xF404020B},
+                    new int[]{0xF425202A, 0xF41B1720, 0xF6131017},
                     null,
                     Shader.TileMode.CLAMP
             ));
             outerRimPaint.setShader(new LinearGradient(
                     0, 0, w, h,
-                    new int[]{0xFF00F0FF, 0xFF8B5CF6, 0xFFFF2EF5},
+                    new int[]{0xFF564B5F, 0xFFE62EE6, 0xFF564B5F},
                     null,
                     Shader.TileMode.CLAMP
             ));
-            innerBevelPaint.setColor(0x4400F0FF);
+            innerBevelPaint.setColor(0x44E62EE6);
             dialBgLeftPaint.setShader(new RadialGradient(
                     w * 0.27f, dialY, dialR,
-                    new int[]{0x990284C7, 0xCC06162E, 0xEE040614},
+                    new int[]{0xCC2A142D, 0xD8170F1B, 0xEE0D0A10},
                     new float[]{0f, 0.55f, 1f},
                     Shader.TileMode.CLAMP
             ));
             dialBgRightPaint.setShader(new RadialGradient(
                     w * 0.73f, dialY, dialR,
-                    new int[]{0x99DB2777, 0xCC240724, 0xEE0C0314},
+                    new int[]{0xCC2E1530, 0xD8170F1B, 0xEE0D0A10},
                     new float[]{0f, 0.55f, 1f},
                     Shader.TileMode.CLAMP
             ));
-            dialBorderPaint.setColor(0xBB00F0FF);
-            specTrayPaint.setColor(0xD8050310);
-            specTrayBorderPaint.setColor(0xAA8B5CF6);
-            pillBgPaint.setColor(0xD8080515);
-            pillBorderPaint.setColor(0xAAFF2EF5);
-        } else if (themeSkin == UiStyleMode.STUDIO_MASTER) {
+            dialBorderPaint.setColor(0xBBE62EE6);
+            specTrayPaint.setColor(0xE8110E14);
+            specTrayBorderPaint.setColor(0x88FF55FF);
+            pillBgPaint.setColor(0xE81B1720);
+            pillBorderPaint.setColor(0x88E62EE6);
+        } else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
             outerGlassPaint.setShader(new LinearGradient(
                     0, 0, w, h,
-                    new int[]{0xF21E232A, 0xF2151920, 0xF60D1015},
+                    new int[]{0xF41B212B, 0xF412161E, 0xF60C0F16},
                     null,
                     Shader.TileMode.CLAMP
             ));
             outerRimPaint.setShader(new LinearGradient(
                     0, 0, w, h,
-                    new int[]{0xCCD4AF37, 0x8894A3B8, 0xCCB45309},
+                    new int[]{0xFF6B7482, 0xFF333B48, 0xFF555E6C},
                     null,
                     Shader.TileMode.CLAMP
             ));
-            innerBevelPaint.setColor(0x44D4AF37);
+            innerBevelPaint.setColor(0x4494A3B8);
             dialBgLeftPaint.setShader(new RadialGradient(
                     w * 0.27f, dialY, dialR,
-                    new int[]{0xCC115E59, 0xD80A2E2E, 0xEE071416},
-                    new float[]{0f, 0.55f, 1f},
+                    new int[]{0xCC3B2314, 0xD81E140E, 0xEE0C0A09},
+                    new float[]{0f, 0.56f, 1f},
                     Shader.TileMode.CLAMP
             ));
             dialBgRightPaint.setShader(new RadialGradient(
                     w * 0.73f, dialY, dialR,
-                    new int[]{0xCC7F1D3A, 0xD83B0B1A, 0xEE18060C},
-                    new float[]{0f, 0.55f, 1f},
+                    new int[]{0xCC442214, 0xD81F130D, 0xEE0C0A09},
+                    new float[]{0f, 0.56f, 1f},
                     Shader.TileMode.CLAMP
             ));
-            dialBorderPaint.setColor(0x99D4AF37);
-            specTrayPaint.setColor(0xDD0B0E12);
-            specTrayBorderPaint.setColor(0x88D4AF37);
-            pillBgPaint.setColor(0xE013171D);
-            pillBorderPaint.setColor(0x99D4AF37);
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            outerGlassPaint.setShader(new LinearGradient(
-                    0, 0, w, h,
-                    new int[]{0xF6110D06, 0xF60A0803, 0xFA050402},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            outerRimPaint.setShader(new LinearGradient(
-                    0, 0, w, h,
-                    new int[]{0xFFF5D061, 0xFFD4AF37, 0xFFB48811},
-                    null,
-                    Shader.TileMode.CLAMP
-            ));
-            innerBevelPaint.setColor(0x55D4AF37);
-            dialBgLeftPaint.setShader(new RadialGradient(
-                    w * 0.27f, dialY, dialR,
-                    new int[]{0xBB423309, 0xD81B1505, 0xEE080602},
-                    new float[]{0f, 0.55f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            dialBgRightPaint.setShader(new RadialGradient(
-                    w * 0.73f, dialY, dialR,
-                    new int[]{0xBB4A3508, 0xD81E1604, 0xEE080602},
-                    new float[]{0f, 0.55f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            dialBorderPaint.setColor(0xCCD4AF37);
-            specTrayPaint.setColor(0xEB070502);
-            specTrayBorderPaint.setColor(0xAAD4AF37);
-            pillBgPaint.setColor(0xEB0A0803);
-            pillBorderPaint.setColor(0xCCD4AF37);
+            dialBorderPaint.setColor(0xBBFFB347);
+            specTrayPaint.setColor(0xE80A0D12);
+            specTrayBorderPaint.setColor(0x88FFB347);
+            pillBgPaint.setColor(0xE8151A23);
+            pillBorderPaint.setColor(0x886B7482);
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             outerGlassPaint.setShader(null);
             outerGlassPaint.setColor(0xFF020203);
@@ -958,60 +916,76 @@ public class DiscoVuGlassView extends View {
         currentRight = targetRight;
         currentBassLevel = targetBassLevel;
 
-        // Peak hold decay for L & R analog dials + Bass LED strip
-        float lPeakSource = Math.max(currentLeft, targetPeakLeft);
-        if (lPeakSource >= peakHoldLeft) {
-            peakHoldLeft = lPeakSource;
-        } else {
-            peakHoldLeft = Math.max(currentLeft, peakHoldLeft - dt * 0.20f);
+        // Peak markers in dB: instant rise, 1.5 s hang, 12 dB/s fall, never
+        // below the live value. Source dB is the real per-channel VU dB when
+        // available, else recovered from the norm via the inverse scale.
+        // (Falling 0.20 norm/s is not 12 dB/s on the non-linear VU scale.)
+        // Stale input must not renew the hang from a frozen dB value.
+        boolean freshInput = isPlaying && now - lastSpectrumTimeMs <= 900L;
+        float lSourceDb = freshInput && leftAvgDb > -45f ? leftAvgDb
+                : com.powermusic.audio.AudioSpectrumTapProcessor.vuScaleNormToDb(
+                        Math.max(currentLeft, targetPeakLeft));
+        float rSourceDb = freshInput && rightAvgDb > -45f ? rightAvgDb
+                : com.powermusic.audio.AudioSpectrumTapProcessor.vuScaleNormToDb(
+                        Math.max(currentRight, targetPeakRight));
+        if (lSourceDb >= peakHoldDbLeft) {
+            peakHoldDbLeft = lSourceDb;
+            peakHangUntilLeftMs = now + 1500L;
+        } else if (now >= peakHangUntilLeftMs) {
+            peakHoldDbLeft = Math.max(lSourceDb, peakHoldDbLeft - 12f * dt);
         }
-        float rPeakSource = Math.max(currentRight, targetPeakRight);
-        if (rPeakSource >= peakHoldRight) {
-            peakHoldRight = rPeakSource;
-        } else {
-            peakHoldRight = Math.max(currentRight, peakHoldRight - dt * 0.20f);
+        if (rSourceDb >= peakHoldDbRight) {
+            peakHoldDbRight = rSourceDb;
+            peakHangUntilRightMs = now + 1500L;
+        } else if (now >= peakHangUntilRightMs) {
+            peakHoldDbRight = Math.max(rSourceDb, peakHoldDbRight - 12f * dt);
         }
-        if (currentBassLevel >= peakBassHold) {
-            peakBassHold = currentBassLevel;
-        } else {
-            peakBassHold = Math.max(currentBassLevel, peakBassHold - dt * 0.20f);
+        peakHoldLeft = com.powermusic.audio.AudioSpectrumTapProcessor
+                .vuDbToScaleNorm(peakHoldDbLeft);
+        peakHoldRight = com.powermusic.audio.AudioSpectrumTapProcessor
+                .vuDbToScaleNorm(peakHoldDbRight);
+        float bassSourceDb = freshInput && liveBassDb > -47f ? liveBassDb
+                : com.powermusic.audio.AudioSpectrumTapProcessor
+                        .bassScaleNormToDb(currentBassLevel);
+        if (bassSourceDb >= peakBassHoldDb) {
+            peakBassHoldDb = bassSourceDb;
+            peakBassHangUntilMs = now + 1500L;
+        } else if (now >= peakBassHangUntilMs) {
+            peakBassHoldDb = Math.max(bassSourceDb, peakBassHoldDb - 12f * dt);
         }
+        peakBassHold = com.powermusic.audio.AudioSpectrumTapProcessor
+                .bassDbToScaleNorm(peakBassHoldDb);
 
         // CLIP LED: lit exactly 200 ms after the last real clip input, then OFF.
         // (Previously a 200 ms hold plus ~360 ms fade tail kept it glowing at low AVG.)
         clipFlashIntensity = (lastClipTriggerMs > 0L && now - lastClipTriggerMs < 200L)
                 ? 1.0f : 0f;
 
-        // 32-band bars + floating peak holds
+        // 32-band bars + floating peak holds (stored in dBFS, hang 1.5 s,
+        // fall 12 dB/s; bars are (dBFS+60)/60 so dBFS = norm*60-60)
         for (int c = 0; c < SPEC_COLS; c++) {
             currentSpec[c] = targetSpec[c];
-            if (currentSpec[c] >= peakSpec[c]) {
-                peakSpec[c] = currentSpec[c];
-            } else {
-                peakSpec[c] = Math.max(currentSpec[c], peakSpec[c] - dt * 0.20f);
+            float specSourceDb = currentSpec[c] * 60f - 60f;
+            if (specSourceDb >= peakSpecDb[c]) {
+                peakSpecDb[c] = specSourceDb;
+                peakSpecHangUntilMs[c] = now + 1500L;
+            } else if (now >= peakSpecHangUntilMs[c]) {
+                peakSpecDb[c] = Math.max(specSourceDb, peakSpecDb[c] - 12f * dt);
             }
+            peakSpec[c] = Math.max(0f, Math.min(1f, (peakSpecDb[c] + 60f) / 60f));
         }
 
         // 1. Acrylic Chrome Outer Rack Housing + 4 Corner Screws
-        boolean isSteel = (themeSkin == UiStyleMode.INDUSTRIAL_STEEL);
         float pad = 2.5f * density;
         outerRect.set(pad, pad, w - pad, h - pad);
-        float outerCorner = (isSteel ? 10f : 20f) * density;
+        float outerCorner = 20f * density;
         canvas.drawRoundRect(outerRect, outerCorner, outerCorner, outerGlassPaint);
-        if (isSteel) {
-            int step = Math.max(4, Math.round(3.8f * density));
-            for (int y = Math.round(outerRect.top + 5f * density); y < outerRect.bottom - 5f * density; y += step) {
-                innerBevelPaint.setColor(((y / step) & 1) == 0 ? 0x0BFFFFFF : 0x10000000);
-                canvas.drawLine(outerRect.left + 4f * density, y, outerRect.right - 4f * density, y, innerBevelPaint);
-            }
-            innerBevelPaint.setColor(0x559CA3AF);
-        }
         canvas.drawRoundRect(outerRect, outerCorner, outerCorner, outerRimPaint);
 
         innerRect.set(pad + 4.5f * density, pad + 4.5f * density, w - pad - 4.5f * density, h - pad - 4.5f * density);
-        canvas.drawRoundRect(innerRect, (isSteel ? 7f : 16f) * density, (isSteel ? 7f : 16f) * density, innerBevelPaint);
+        canvas.drawRoundRect(innerRect, 16f * density, 16f * density, innerBevelPaint);
 
-        float screwInset = (isSteel ? 9.5f : 11f) * density;
+        float screwInset = 11f * density;
         drawCornerScrew(canvas, screwInset, screwInset, 32f);
         drawCornerScrew(canvas, w - screwInset, screwInset, -18f);
         drawCornerScrew(canvas, screwInset, h - screwInset, 72f);
@@ -1038,14 +1012,14 @@ public class DiscoVuGlassView extends View {
         float bassTop = dialBottom + 5.0f * density;
         float bassHeight = 25.0f * density;
         bassMeterRect.set(contentPad, bassTop, w - contentPad, bassTop + bassHeight);
-        drawBassLedMeter(canvas, bassMeterRect, isSteel);
+        drawBassLedMeter(canvas, bassMeterRect);
 
         // 3. 32-Band Spectrum Analyzer + Peak Hold
         float trayTop = bassMeterRect.bottom + 5.0f * density;
         float trayBottom = h * 0.750f;
         specTrayRect.set(contentPad, trayTop, w - contentPad, trayBottom);
-        canvas.drawRoundRect(specTrayRect, (isSteel ? 4f : 7f) * density, (isSteel ? 4f : 7f) * density, specTrayPaint);
-        canvas.drawRoundRect(specTrayRect, (isSteel ? 4f : 7f) * density, (isSteel ? 4f : 7f) * density, specTrayBorderPaint);
+        canvas.drawRoundRect(specTrayRect, 7f * density, 7f * density, specTrayPaint);
+        canvas.drawRoundRect(specTrayRect, 7f * density, 7f * density, specTrayBorderPaint);
         drawHorizontalSpectrum(canvas, specTrayRect);
 
         canvas.drawText("120Hz SUB-BASS METER • 32-BAND SPECTRUM ANALYZER", w * 0.5f, trayBottom + 8.0f * density, captionTextPaint);
@@ -1059,18 +1033,16 @@ public class DiscoVuGlassView extends View {
         float pillW = Math.min(w - (contentPad + knobZoneW) * 2f - 6f * density, 224f * density);
         float pillLeft = (w - pillW) * 0.5f;
         pillRect.set(pillLeft, bottomTop, pillLeft + pillW, bottomBottom);
-        if (!isSteel) {
-            float pillRadius = 11f * density;
-            canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillBgPaint);
-            canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillBorderPaint);
-        }
+        float pillRadius = 11f * density;
+        canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillBgPaint);
+        canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillBorderPaint);
 
-        float btnGap = (isSteel ? 7.5f : 4.5f) * density;
-        float btnPad = (isSteel ? 2.0f : 5.0f) * density;
+        float btnGap = 4.5f * density;
+        float btnPad = 5.0f * density;
         float btnW = (pillW - btnPad * 2f - btnGap * 2f) / 3f;
-        float btnTop = pillRect.top + (isSteel ? 6.0f : 4.5f) * density;
-        float btnBot = pillRect.bottom - (isSteel ? 6.0f : 4.5f) * density;
-        float btnCorner = (isSteel ? 6.5f : 7.5f) * density;
+        float btnTop = pillRect.top + 4.5f * density;
+        float btnBot = pillRect.bottom - 4.5f * density;
+        float btnCorner = 7.5f * density;
 
         quickBtn1Rect.set(pillLeft + btnPad, btnTop, pillLeft + btnPad + btnW, btnBot);
         quickBtn2Rect.set(quickBtn1Rect.right + btnGap, btnTop, quickBtn1Rect.right + btnGap + btnW, btnBot);
@@ -1087,29 +1059,20 @@ public class DiscoVuGlassView extends View {
             cachedBpmInt = bpmInt;
             cachedBpmStr = bpmInt > 0 ? (bpmInt + " BPM") : "-- BPM";
         }
-        if (isSteel) {
-            drawSteelQuickKeycap(canvas, quickBtn1Rect, btnCorner, "BASS PRO",
-                    0xFFEF4444, 0xFF991B1B, activeQuickMode == QUICK_BASS_PRO, pressFlash1);
-            drawSteelQuickKeycap(canvas, quickBtn2Rect, btnCorner, "CLEAN",
-                    0xFF22C55E, 0xFF14532D, activeQuickMode == QUICK_CLEAN_4K, pressFlash2);
-            drawSteelQuickKeycap(canvas, quickBtn3Rect, btnCorner, "CLUB",
-                    0xFFF59E0B, 0xFF92400E, activeQuickMode == QUICK_CLUB, pressFlash3);
-        } else {
-            drawQuickModePill(canvas, quickBtn1Rect, btnCorner,
-                    "BASS", "PRO", StudioLedButtonHelper.STUDIO_RED,
-                    activeQuickMode == QUICK_BASS_PRO, beatGlow, pressFlash1);
-            drawQuickModePill(canvas, quickBtn2Rect, btnCorner,
-                    "CLEAN", "4K HD", StudioLedButtonHelper.STUDIO_GREEN,
-                    activeQuickMode == QUICK_CLEAN_4K, beatGlow, pressFlash2);
-            drawQuickModePill(canvas, quickBtn3Rect, btnCorner,
-                    "CLUB", cachedBpmStr, StudioLedButtonHelper.STUDIO_YELLOW,
-                    activeQuickMode == QUICK_CLUB, beatGlow, pressFlash3);
-        }
+        drawQuickModePill(canvas, quickBtn1Rect, btnCorner,
+                "BASS", "PRO", StudioLedButtonHelper.STUDIO_RED,
+                activeQuickMode == QUICK_BASS_PRO, beatGlow, pressFlash1);
+        drawQuickModePill(canvas, quickBtn2Rect, btnCorner,
+                "CLEAN", "4K HD", StudioLedButtonHelper.STUDIO_GREEN,
+                activeQuickMode == QUICK_CLEAN_4K, beatGlow, pressFlash2);
+        drawQuickModePill(canvas, quickBtn3Rect, btnCorner,
+                "CLUB", cachedBpmStr, StudioLedButtonHelper.STUDIO_YELLOW,
+                activeQuickMode == QUICK_CLUB, beatGlow, pressFlash3);
 
         float knobR = Math.min(13.5f * density, (bottomBottom - bottomTop) * 0.34f);
         float leftKnobCx = contentPad + knobZoneW * 0.5f;
         float rightKnobCx = w - contentPad - knobZoneW * 0.5f;
-        float knobCy = centerY + (isSteel ? -2.0f : 1.5f) * density;
+        float knobCy = centerY + 1.5f * density;
 
         leftKnobHitRect.set(leftKnobCx - 30f * density, bottomTop - 8f * density,
                 leftKnobCx + 30f * density, bottomBottom + 6f * density);
@@ -1118,21 +1081,15 @@ public class DiscoVuGlassView extends View {
 
         int leftKnobCol;
         int rightKnobCol;
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            leftKnobCol = 0xFFF59E0B;
-            rightKnobCol = 0xFFFBBF24;
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
-            leftKnobCol = 0xFFF97316;
-            rightKnobCol = 0xFFEF4444;
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
-            leftKnobCol = 0xFF00F0FF;
-            rightKnobCol = 0xFFFF2EF5;
-        } else if (themeSkin == UiStyleMode.STUDIO_MASTER) {
-            leftKnobCol = 0xFF22D3EE;
-            rightKnobCol = 0xFFD4AF37;
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            leftKnobCol = 0xFFF5D061;
-            rightKnobCol = 0xFFD4AF37;
+        if (themeSkin == UiStyleMode.AMBER_EMBER) {
+            leftKnobCol = 0xFFFF6A1A;
+            rightKnobCol = 0xFFFFB273;
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
+            leftKnobCol = 0xFFE62EE6;
+            rightKnobCol = 0xFFFF75FF;
+        } else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
+            leftKnobCol = 0xFFFFB347;
+            rightKnobCol = 0xFFFF6B3D;
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             leftKnobCol = 0xFFE2E8F0;
             rightKnobCol = 0xFFE2E8F0;
@@ -1167,17 +1124,17 @@ public class DiscoVuGlassView extends View {
         }
     }
 
-    private void drawBassLedMeter(Canvas canvas, RectF rect, boolean isSteel) {
-        float corner = (isSteel ? 4.5f : 7f) * density;
-        if (isSteel) {
-            bassTrayPaint.setColor(0xF00B0D11);
-            bassTrayBorderPaint.setColor(0xAA6E5B42);
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
-            bassTrayPaint.setColor(0xEC120304);
-            bassTrayBorderPaint.setColor(0xAAEF4444);
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            bassTrayPaint.setColor(0xEC090703);
-            bassTrayBorderPaint.setColor(0xAAD4AF37);
+    private void drawBassLedMeter(Canvas canvas, RectF rect) {
+        float corner = 7f * density;
+        if (themeSkin == UiStyleMode.AMBER_EMBER) {
+            bassTrayPaint.setColor(0xEC0C0E12);
+            bassTrayBorderPaint.setColor(0x88FF6A1A);
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
+            bassTrayPaint.setColor(0xEC141018);
+            bassTrayBorderPaint.setColor(0x88E62EE6);
+        } else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
+            bassTrayPaint.setColor(0xEC0C1016);
+            bassTrayBorderPaint.setColor(0x88FFB347);
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             bassTrayPaint.setColor(0xFF040406);
             bassTrayBorderPaint.setColor(0x55E2E8F0);
@@ -1192,7 +1149,7 @@ public class DiscoVuGlassView extends View {
         boolean isBt = "bluetooth".equals(outputDeviceKey);
         String badgeLabel = isWired ? "HP 120Hz" : (isBt ? (bluetoothBadgeText != null && !bluetoothBadgeText.isEmpty() ? bluetoothBadgeText : "BT 120Hz") : "SPK 120Hz");
         boolean isMuted = outputVolumeScale <= 0.005f;
-        boolean signalLive = isPlaying && !isMuted && currentBassLevel > 0.03f;
+        boolean signalLive = isPlaying && currentBassLevel > 0.03f;
         int badgeDotCol = signalLive
                 ? (isWired ? 0xFF34D399 : (isBt ? 0xFF38BDF8 : 0xFF22C55E))
                 : 0xFF475569;
@@ -1200,7 +1157,9 @@ public class DiscoVuGlassView extends View {
         float padX = 5.5f * density;
         bassLabelPaint.setTextSize(5.9f * density);
         float badgeTextW = bassLabelPaint.measureText(badgeLabel);
-        float maxBadgeW = Math.max(58f * density, rect.width() * 0.72f);
+        // Cap the badge so a long codec/permission text can never squeeze
+        // the LED strip (and its reading) into a sliver.
+        float maxBadgeW = Math.max(58f * density, rect.width() * 0.46f);
         float badgeW = Math.min(maxBadgeW, Math.max(58f * density, badgeTextW + 16f * density));
         if (badgeTextW > badgeW - 14f * density && badgeTextW > 0f) {
             bassLabelPaint.setTextSize(Math.max(4.2f * density,
@@ -1208,7 +1167,7 @@ public class DiscoVuGlassView extends View {
         }
         float badgePadY = 3.0f * density;
         bassBadgeRect.set(rect.left + padX, rect.top + badgePadY, rect.left + padX + badgeW, rect.bottom - badgePadY);
-        bassBadgePaint.setColor(isSteel ? 0xFF171A20 : 0xFF111827);
+        bassBadgePaint.setColor(0xFF111827);
         canvas.drawRoundRect(bassBadgeRect, 3.5f * density, 3.5f * density, bassBadgePaint);
         bassTrayBorderPaint.setColor(signalLive ? withAlpha(badgeDotCol, 0x88) : 0x5564748B);
         canvas.drawRoundRect(bassBadgeRect, 3.5f * density, 3.5f * density, bassTrayBorderPaint);
@@ -1227,10 +1186,10 @@ public class DiscoVuGlassView extends View {
         float ledsLeft = bassBadgeRect.right + 6.0f * density;
         float ledsRight = rect.right - padX - maxZoneW;
 
-        float level = (isPlaying && !isMuted) ? Math.max(0f, Math.min(1f, currentBassLevel)) : 0f;
-        float peak = (isPlaying && !isMuted) ? Math.max(0f, Math.min(1f, peakBassHold)) : 0f;
-        int litCount = (isPlaying && !isMuted) ? Math.min(BASS_LED_COUNT, Math.round(level * BASS_LED_COUNT)) : 0;
-        int peakIdx = (isPlaying && !isMuted && peak > 0.03f)
+        float level = isPlaying ? Math.max(0f, Math.min(1f, currentBassLevel)) : 0f;
+        float peak = isPlaying ? Math.max(0f, Math.min(1f, peakBassHold)) : 0f;
+        int litCount = isPlaying ? Math.min(BASS_LED_COUNT, Math.round(level * BASS_LED_COUNT)) : 0;
+        int peakIdx = (isPlaying && peak > 0.03f)
                 ? Math.min(BASS_LED_COUNT - 1, Math.max(0, Math.round(peak * BASS_LED_COUNT) - 1))
                 : -1;
 
@@ -1247,21 +1206,25 @@ public class DiscoVuGlassView extends View {
 
             int litColor;
             int dimColor;
+            // Zones by their physical bass level on the unified bass scale
+            // (bassDbToScaleNorm: -4.5 dB -> 0.54 = LED 13/24, +4.5 dB -> 0.84
+            // = LED 20/24): green below -4.5, yellow -4.5..+4.5, red above +4.5
+            // (all VU-referenced dB, 0 = bass RMS at -18 dBFS).
             if (i < 13) {
-                litColor = 0xFF22C55E; // Green (-36..-12 dB)
+                litColor = 0xFF22C55E; // Green (< -4.5 dB VU)
                 dimColor = 0xFF0E2918;
-            } else if (i < 19) {
-                litColor = 0xFFFACC15; // Yellow (-12..-3 dB)
+            } else if (i < 20) {
+                litColor = 0xFFFACC15; // Yellow (-4.5..+4.5 dB VU)
                 dimColor = 0xFF2E2307;
             } else {
-                litColor = 0xFFEF4444; // Red (-3..+3 dB peak zone)
+                litColor = 0xFFEF4444; // Red (> +4.5 dB VU)
                 dimColor = 0xFF310D10;
             }
 
             boolean isLit = i < litCount;
             boolean isPeakMarker = (i == peakIdx);
             if (isLit || isPeakMarker) {
-                if (i >= 19) {
+                if (i >= 20) {
                     bassHaloPaint.setColor(withAlpha(0xFFFF2E4D, Math.round(70 * glowIntensityScale)));
                     canvas.drawRoundRect(
                             lx - 1.0f * density, ledTop - 1.0f * density,
@@ -1275,30 +1238,36 @@ public class DiscoVuGlassView extends View {
             canvas.drawRoundRect(cellRect, ledRadius, ledRadius, bassLedPaint);
         }
 
-        // Calibrated hardware dB scale labels underneath the LEDs
+        // Scale labels underneath the LEDs: the true bass level at each
+        // position on the unified bass scale (bassDbToScaleNorm points
+        // -28.5->0.04, -16.5->0.28, -4.5->0.54, +1.5->0.72, +4.5->0.84,
+        // +7.5->0.96; VU-referenced dB). The old -36/-24/-12/-6/-3/0 labels
+        // understated every position by 7.5 dB.
         clipTextPaint.setTextSize(4.7f * density);
         clipTextPaint.setColor(0xAA94A3B8);
         float scaleY = rect.bottom - 2.6f * density;
-        canvas.drawText("-36", ledsLeft + ledAreaW * 0.04f, scaleY, clipTextPaint);
-        canvas.drawText("-24", ledsLeft + ledAreaW * 0.28f, scaleY, clipTextPaint);
-        canvas.drawText("-12", ledsLeft + ledAreaW * 0.54f, scaleY, clipTextPaint);
-        canvas.drawText("-6", ledsLeft + ledAreaW * 0.72f, scaleY, clipTextPaint);
-        canvas.drawText("-3", ledsLeft + ledAreaW * 0.84f, scaleY, clipTextPaint);
-        canvas.drawText("0dB", ledsLeft + ledAreaW * 0.96f, scaleY, clipTextPaint);
+        canvas.drawText("-28.5", ledsLeft + ledAreaW * 0.04f, scaleY, clipTextPaint);
+        canvas.drawText("-16.5", ledsLeft + ledAreaW * 0.28f, scaleY, clipTextPaint);
+        canvas.drawText("-4.5", ledsLeft + ledAreaW * 0.54f, scaleY, clipTextPaint);
+        canvas.drawText("+1.5", ledsLeft + ledAreaW * 0.72f, scaleY, clipTextPaint);
+        canvas.drawText("+4.5", ledsLeft + ledAreaW * 0.84f, scaleY, clipTextPaint);
+        canvas.drawText("+7.5", ledsLeft + ledAreaW * 0.96f, scaleY, clipTextPaint);
 
-        // Right Bass dB readout (or MUTE when STREAM_MUSIC is 0)
-        float dispDb = (isPlaying && !isMuted)
-                ? (liveBassDb > -47f ? liveBassDb : (-38f + level * 38f))
-                : -48.0f;
+        // Right Bass readout: liveBassDb is VU-referenced dB
+        // (0 VU = -18 dBFS RMS, same scale as the LED labels), so it is
+        // labelled dB VU, never bare dB/dBFS. No invented fallback value
+        // when there is no real measurement: show --.- instead.
+        float dispDb = (isPlaying && liveBassDb > -47f) ? liveBassDb : -48.0f;
         int dbTenths = Math.round(dispDb * 10f);
         if (dbTenths != cachedBassDbTenths) {
             cachedBassDbTenths = dbTenths;
-            cachedBassDbStr = dispDb <= -45f ? "--.-dB" : String.format(Locale.US, "%.1fdB", dbTenths / 10f);
+            cachedBassDbStr = dispDb <= -45f ? "--.-VU" : String.format(Locale.US, "%.1fdB VU", dbTenths / 10f);
         }
-        String finalDbStr = isMuted ? "MUTE" : cachedBassDbStr;
-        boolean isMaxBass = isPlaying && !isMuted && (dispDb >= -2.5f || level >= 0.86f || peak >= 0.90f);
+        String finalDbStr = cachedBassDbStr;
+        // MAX = the red zone: bass at/above +4.5 dB VU (norm 0.84).
+        boolean isMaxBass = isPlaying && (dispDb >= 4.5f || level >= 0.84f || peak >= 0.84f);
         bassPctPaint.setTextSize(6.6f * density);
-        bassPctPaint.setColor(isMuted ? 0xFF94A3B8 : (isMaxBass ? 0xFFFF6B8B : (level >= 0.54f ? 0xFFFDE047 : 0xFF86EFAC)));
+        bassPctPaint.setColor(isMaxBass ? 0xFFFF6B8B : (level >= 0.54f ? 0xFFFDE047 : 0xFF86EFAC));
         float pctY = rect.centerY() - (bassPctPaint.descent() + bassPctPaint.ascent()) * 0.5f;
         canvas.drawText(finalDbStr, rect.right - padX - 18.5f * density, pctY, bassPctPaint);
 
@@ -1322,15 +1291,9 @@ public class DiscoVuGlassView extends View {
     }
 
     private void drawCornerScrew(Canvas canvas, float cx, float cy, float angleDeg, float r) {
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            screwBodyPaint.setColor(0xFF47505A);
-            screwRimPaint.setColor(0xFF8A949E);
-            screwSlotPaint.setColor(0xFF111418);
-        } else {
-            screwBodyPaint.setColor(0xFF94A3B8);
-            screwRimPaint.setColor(0xFFE2E8F0);
-            screwSlotPaint.setColor(0xFF1E293B);
-        }
+        screwBodyPaint.setColor(0xFF94A3B8);
+        screwRimPaint.setColor(0xFFE2E8F0);
+        screwSlotPaint.setColor(0xFF1E293B);
         canvas.drawCircle(cx, cy, r, screwBodyPaint);
         canvas.drawCircle(cx, cy, r, screwRimPaint);
         double rad = Math.toRadians(angleDeg);
@@ -1347,40 +1310,20 @@ public class DiscoVuGlassView extends View {
             float peakHold,
             float avgDb,
             boolean isRight) {
-        boolean isSteel = (themeSkin == UiStyleMode.INDUSTRIAL_STEEL);
-        float corner = (isSteel ? 4f : 12f) * density;
+        float corner = 12f * density;
         canvas.drawRoundRect(rect, corner, corner, isRight ? dialBgRightPaint : dialBgLeftPaint);
         // Warm backlight lamp behind the dial face (6.2.17); tint keeps theme identity
         VuBacklight backlight = isRight ? backlightRight : backlightLeft;
         int lampTint;
         int lampAlpha;
-        if (isSteel) { lampTint = 0xFFC978; lampAlpha = 240; }
-        else if (themeSkin == UiStyleMode.RED_HELL) { lampTint = 0xFF9A50; lampAlpha = 235; }
-        else if (themeSkin == UiStyleMode.LUXURY_GOLD) { lampTint = 0xFFD98A; lampAlpha = 235; }
+        if (themeSkin == UiStyleMode.AMBER_EMBER) { lampTint = 0xFF9A52; lampAlpha = 235; }
+        else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) { lampTint = 0xF575FF; lampAlpha = 225; }
+        else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) { lampTint = 0xFFC978; lampAlpha = 240; }
         else if (themeSkin == UiStyleMode.DARK_MINIMAL) { lampTint = 0xFFE8D8; lampAlpha = 190; }
         else { lampTint = 0xFFE0C0; lampAlpha = 225; }
         backlight.drawGlow(canvas, rect, corner, lampTint, lampAlpha);
-        if (isSteel) {
-            // Heavy riveted bronze-steel VU housing bezel + 4 mini corner screws on dial frame
-            dialBorderPaint.setStrokeWidth(3.2f * density);
-            dialBorderPaint.setColor(0xFF3E3529);
-            canvas.drawRoundRect(rect, corner, corner, dialBorderPaint);
-            dialBorderPaint.setStrokeWidth(1.0f * density);
-            dialBorderPaint.setColor(0xAA8A7963);
-            canvas.drawRoundRect(rect, corner, corner, dialBorderPaint);
-
-            float sr = 1.9f * density;
-            float sOff = 5.0f * density;
-            drawCornerScrew(canvas, rect.left + sOff, rect.top + sOff, 30f, sr);
-            drawCornerScrew(canvas, rect.right - sOff, rect.top + sOff, -25f, sr);
-            drawCornerScrew(canvas, rect.left + sOff, rect.bottom - sOff, 70f, sr);
-            drawCornerScrew(canvas, rect.right - sOff, rect.bottom - sOff, 10f, sr);
-        } else {
-            dialBorderPaint.setStrokeWidth(1.3f * density);
-            canvas.drawRoundRect(rect, corner, corner, dialBorderPaint);
-        }
-
-        boolean darkTextOnWarmDial = isSteel;
+        dialBorderPaint.setStrokeWidth(1.3f * density);
+        canvas.drawRoundRect(rect, corner, corner, dialBorderPaint);
 
         // Top gloss reflection strip inside dial (skipped on flat OLED Dark Minimal)
         if (themeSkin != UiStyleMode.DARK_MINIMAL) {
@@ -1390,19 +1333,13 @@ public class DiscoVuGlassView extends View {
             canvas.restore();
         }
 
-        // Channel label top-left (in Industrial Steel, prominent L/R sits above center triangle)
-        if (!isSteel) {
-            channelLabelPaint.setColor(0x99FFFFFF);
-            channelLabelPaint.setTextAlign(Paint.Align.LEFT);
-            canvas.drawText(chLabel, rect.left + 8f * density, rect.top + 16f * density, channelLabelPaint);
-        } else {
-            channelLabelPaint.setColor(0xDD1F2937);
-            channelLabelPaint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(chLabel, rect.centerX(), rect.bottom - 30f * density, channelLabelPaint);
-        }
+        // Channel label top-left
+        channelLabelPaint.setColor(0x99FFFFFF);
+        channelLabelPaint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(chLabel, rect.left + 8f * density, rect.top + 16f * density, channelLabelPaint);
 
-        // Red CLIP LED in top-right of Right Dial (omitted in Steel where CLIP plaque is at bottom)
-        if (isRight && !isSteel) {
+        // Red CLIP LED in top-right of Right Dial
+        if (isRight) {
             float ledCx = rect.right - 15f * density;
             float ledCy = rect.top + 11f * density;
             float baseGlowAlpha = 0.25f + 0.75f * clipFlashIntensity;
@@ -1428,26 +1365,16 @@ public class DiscoVuGlassView extends View {
         int hotTickColor;
         int baseTextColor;
         int hotTextColor;
-        if (darkTextOnWarmDial) {
-            baseTickColor = 0xCC1F2937;
-            hotTickColor = isRight ? 0xFFB91C1C : 0xFFB45309;
-            baseTextColor = 0xDD111827;
-            hotTextColor = 0xFF991B1B;
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
-            baseTickColor = 0xD8FDBA74;
-            hotTickColor = 0xFFEF4444;
-            baseTextColor = 0xEEFED7AA;
-            hotTextColor = 0xFFFCA5A5;
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
-            baseTickColor = isRight ? 0xD8F9A8D4 : 0xD867E8F9;
-            hotTickColor = isRight ? 0xFFFF2EF5 : 0xFF00F0FF;
-            baseTextColor = isRight ? 0xFFFBCFE8 : 0xFFCFFAFE;
-            hotTextColor = isRight ? 0xFFFF2EF5 : 0xFF22D3EE;
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            baseTickColor = 0xD8FDE68A;
-            hotTickColor = 0xFFF5D061;
-            baseTextColor = 0xEEFEF3C7;
-            hotTextColor = 0xFFF5D061;
+        if (themeSkin == UiStyleMode.AMBER_EMBER || themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
+            baseTickColor = 0xD8FFE0B5;
+            hotTickColor = 0xFFFF6A1A;
+            baseTextColor = 0xEEFFF1DC;
+            hotTextColor = 0xFFFF9A5A;
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
+            baseTickColor = 0xD8F8D0FF;
+            hotTickColor = 0xFFE62EE6;
+            baseTextColor = 0xEEFDF2FF;
+            hotTextColor = 0xFFFF75FF;
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             baseTickColor = 0xD8E2E8F0;
             hotTickColor = 0xFFFFFFFF;
@@ -1470,7 +1397,7 @@ public class DiscoVuGlassView extends View {
         canvas.drawArc(arcOval, -90f + 12f, 34f, false, tickPaint);
 
         // Minor intermediate ticks
-        int minorColor = darkTextOnWarmDial ? 0x77374151 : 0x77FFFFFF;
+        int minorColor = 0x77FFFFFF;
         for (int s = 0; s < SCALE_ANGLES.length - 1; s++) {
             float midDeg = (SCALE_ANGLES[s] + SCALE_ANGLES[s + 1]) * 0.5f;
             double mRad = Math.toRadians(midDeg - 90f);
@@ -1527,7 +1454,7 @@ public class DiscoVuGlassView extends View {
         }
 
         // Amber PK indicator below 0-VU zone
-        pkMarkerPaint.setColor(darkTextOnWarmDial ? 0xFF991B1B : 0xFFF59E0B);
+        pkMarkerPaint.setColor(0xFFF59E0B);
         canvas.drawText("PK", cx, rect.top + dialH * 0.44f, pkMarkerPaint);
 
         // Moving Needle
@@ -1541,18 +1468,12 @@ public class DiscoVuGlassView extends View {
 
         int needleCoreCol;
         int needleGlowCol;
-        if (darkTextOnWarmDial) {
-            needleCoreCol = 0xFF1E293B;
-            needleGlowCol = 0x44B45309;
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
-            needleCoreCol = 0xFFFDE047;
-            needleGlowCol = 0xAAF97316;
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
-            needleCoreCol = 0xFFFFFFFF;
-            needleGlowCol = isRight ? 0xFFFF2EF5 : 0xFF00F0FF;
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            needleCoreCol = 0xFFF5D061;
-            needleGlowCol = 0x88D4AF37;
+        if (themeSkin == UiStyleMode.AMBER_EMBER || themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
+            needleCoreCol = 0xFFFFB273;
+            needleGlowCol = 0x88FF6A1A;
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
+            needleCoreCol = 0xFFFF8BFF;
+            needleGlowCol = 0x88E62EE6;
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             needleCoreCol = 0xFFFFFFFF;
             needleGlowCol = 0x33FFFFFF;
@@ -1567,78 +1488,34 @@ public class DiscoVuGlassView extends View {
         needleGlowPaint.setColor(withAlpha(needleGlowCol, needleHaloAlpha));
         needlePaint.setColor(needleCoreCol);
 
-        if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
-            // Jagged electric lightning-bolt needle matching Screenshot 3
-            float perpX = -sinN * 2.6f * density;
-            float perpY = cosN * 2.6f * density;
-            lightningPath.reset();
-            lightningPath.moveTo(cx, pivotY);
-            lightningPath.lineTo(cx + cosN * needleLen * 0.28f + perpX, pivotY + sinN * needleLen * 0.28f + perpY);
-            lightningPath.lineTo(cx + cosN * needleLen * 0.56f - perpX * 1.1f, pivotY + sinN * needleLen * 0.56f - perpY * 1.1f);
-            lightningPath.lineTo(cx + cosN * needleLen * 0.80f + perpX * 0.65f, pivotY + sinN * needleLen * 0.80f + perpY * 0.65f);
-            lightningPath.lineTo(nx, ny);
-            canvas.drawPath(lightningPath, needleGlowPaint);
-            canvas.drawPath(lightningPath, needlePaint);
-        } else {
-            canvas.drawLine(cx, pivotY, nx, ny, needleGlowPaint);
-            canvas.drawLine(cx, pivotY, nx, ny, needlePaint);
-        }
+        canvas.drawLine(cx, pivotY, nx, ny, needleGlowPaint);
+        canvas.drawLine(cx, pivotY, nx, ny, needlePaint);
 
         // Center Triangle above AVG/CLIP box
-        if (!isSteel) {
-            float triY = rect.bottom - 24f * density;
-            pkTrianglePath.reset();
-            pkTrianglePath.moveTo(cx, triY - 4.5f * density);
-            pkTrianglePath.lineTo(cx - 3.2f * density, triY + 1.5f * density);
-            pkTrianglePath.lineTo(cx + 3.2f * density, triY + 1.5f * density);
-            pkTrianglePath.close();
-            canvas.drawPath(pkTrianglePath, pkMarkerPaint);
-        }
+        float triY = rect.bottom - 24f * density;
+        pkTrianglePath.reset();
+        pkTrianglePath.moveTo(cx, triY - 4.5f * density);
+        pkTrianglePath.lineTo(cx - 3.2f * density, triY + 1.5f * density);
+        pkTrianglePath.lineTo(cx + 3.2f * density, triY + 1.5f * density);
+        pkTrianglePath.close();
+        canvas.drawPath(pkTrianglePath, pkMarkerPaint);
 
         // Digital AVG dB / CLIP Readout Box at Pivot Base
-        if (isSteel) {
-            float boxW = Math.min(rect.width() * 0.62f, 84f * density);
-            float boxH = 14.0f * density;
-            avgBoxRect.set(cx - boxW * 0.5f, rect.bottom - boxH - 4.5f * density,
-                    cx + boxW * 0.5f, rect.bottom - 4.5f * density);
-            avgBoxBgPaint.setColor(isRight
-                    ? (clipFlashIntensity > 0.15f ? 0xEE3F0C0C : 0xEE220A08)
-                    : 0xEE0B0A08);
-            avgBoxBorderPaint.setColor(isRight
-                    ? (clipFlashIntensity > 0.15f ? 0xFFEF4444 : 0xCC991B1B)
-                    : 0xCC7B5E3C);
-            canvas.drawRoundRect(avgBoxRect, 3.5f * density, 3.5f * density, avgBoxBgPaint);
-            canvas.drawRoundRect(avgBoxRect, 3.5f * density, 3.5f * density, avgBoxBorderPaint);
+        float boxW = Math.min(rect.width() * 0.56f, 68f * density);
+        float boxH = 19.5f * density;
+        avgBoxRect.set(cx - boxW * 0.5f, rect.bottom - boxH - 1.5f * density,
+                cx + boxW * 0.5f, rect.bottom - 1.5f * density);
+        canvas.drawRoundRect(avgBoxRect, 6f * density, 6f * density, avgBoxBgPaint);
+        canvas.drawRoundRect(avgBoxRect, 6f * density, 6f * density, avgBoxBorderPaint);
 
-            avgValuePaint.setTextSize(7.8f * density);
-            if (isRight) {
-                avgValuePaint.setColor(clipFlashIntensity > 0.15f ? 0xFFFECACA : 0xFFFCA5A5);
-                canvas.drawText("CLIP", cx, avgBoxRect.centerY() + 2.8f * density, avgValuePaint);
-            } else {
-                String dbStr = formatAvgDbCached(avgDb, false);
-                avgValuePaint.setColor(0xFFFDE68A);
-                canvas.drawText("AVG " + dbStr, cx, avgBoxRect.centerY() + 2.8f * density, avgValuePaint);
-            }
-            avgValuePaint.setTextSize(9.8f * density);
-            avgBoxBgPaint.setColor(0xEE070913);
-            avgBoxBorderPaint.setColor(0xAA94A3B8);
-        } else {
-            float boxW = Math.min(rect.width() * 0.56f, 68f * density);
-            float boxH = 19.5f * density;
-            avgBoxRect.set(cx - boxW * 0.5f, rect.bottom - boxH - 1.5f * density,
-                    cx + boxW * 0.5f, rect.bottom - 1.5f * density);
-            canvas.drawRoundRect(avgBoxRect, 6f * density, 6f * density, avgBoxBgPaint);
-            canvas.drawRoundRect(avgBoxRect, 6f * density, 6f * density, avgBoxBorderPaint);
-
-            canvas.drawText("AVG", cx, avgBoxRect.top + 7f * density, avgHeaderPaint);
-            String dbStr = formatAvgDbCached(avgDb, isRight);
-            avgValuePaint.setColor(avgDb >= 0f ? 0xFFFF6B8B : (isRight ? hotTextColor : baseTextColor));
-            canvas.drawText(dbStr, cx, avgBoxRect.bottom - 3.5f * density, avgValuePaint);
-        }
+        canvas.drawText("AVG", cx, avgBoxRect.top + 7f * density, avgHeaderPaint);
+        String dbStr = formatAvgDbCached(avgDb, isRight);
+        avgValuePaint.setColor(avgDb >= 0f ? 0xFFFF6B8B : (isRight ? hotTextColor : baseTextColor));
+        canvas.drawText(dbStr, cx, avgBoxRect.bottom - 3.5f * density, avgValuePaint);
     }
 
     private void drawDialGlass(Canvas canvas, RectF rect, boolean isRight) {
-        float corner = (themeSkin == UiStyleMode.INDUSTRIAL_STEEL ? 4f : 12f) * density;
+        float corner = 12f * density;
         (isRight ? backlightRight : backlightLeft).drawGlass(canvas, rect, corner);
     }
 
@@ -1665,87 +1542,42 @@ public class DiscoVuGlassView extends View {
         float padY = 4.5f * density;
         float availW = tray.width() - padX * 2f;
         float availH = tray.height() - padY * 2f;
-        float colGap = (themeSkin == UiStyleMode.LUXURY_GOLD ? 2.8f : 2.1f) * density;
+        float colGap = 2.1f * density;
         float rowGap = 1.6f * density;
         float colW = Math.max(1.4f * density, (availW - colGap * (SPEC_COLS - 1)) / SPEC_COLS);
         float rowH = Math.max(1.5f * density, (availH - rowGap * (SPEC_ROWS - 1)) / SPEC_ROWS);
-
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            // Centered symmetrical amber dot-matrix waveform inside recessed CRT tray
-            float centerY = tray.centerY();
-            float dotH = Math.max(1.6f * density, availH * 0.105f);
-            float stepY = dotH * 1.48f;
-            int maxHalfRows = Math.max(2, Math.round((availH * 0.45f) / stepY));
-            for (int c = 0; c < SPEC_COLS; c++) {
-                float x = tray.left + padX + c * (colW + colGap);
-                int lit = Math.max(isPlaying ? 1 : 0, Math.round(currentSpec[c] * maxHalfRows));
-                // Center bright amber dot
-                ledCellPaint.setColor(0xFFFDE68A);
-                cellRect.set(x, centerY - dotH * 0.5f, x + colW, centerY + dotH * 0.5f);
-                canvas.drawRoundRect(cellRect, 0.8f * density, 0.8f * density, ledCellPaint);
-                for (int r = 1; r <= lit; r++) {
-                    float frac = (float) r / maxHalfRows;
-                    ledCellPaint.setColor(frac > 0.65f ? 0xFFD97706 : (frac > 0.30f ? 0xFFF59E0B : 0xFFFDE68A));
-                    float dy = r * stepY;
-                    cellRect.set(x, centerY - dy - dotH * 0.5f, x + colW, centerY - dy + dotH * 0.5f);
-                    canvas.drawRoundRect(cellRect, 0.8f * density, 0.8f * density, ledCellPaint);
-                    cellRect.set(x, centerY + dy - dotH * 0.5f, x + colW, centerY + dy + dotH * 0.5f);
-                    canvas.drawRoundRect(cellRect, 0.8f * density, 0.8f * density, ledCellPaint);
-                }
-            }
-            return;
-        }
-
-        boolean spikeMode = (themeSkin == UiStyleMode.LUXURY_GOLD || themeSkin == UiStyleMode.STUDIO_MASTER);
 
         for (int c = 0; c < SPEC_COLS; c++) {
             float x = tray.left + padX + c * (colW + colGap);
             float normX = (float) c / (SPEC_COLS - 1);
             int colColor = spectrumColorForSkin(normX);
 
-            if (spikeMode) {
-                float lvl = Math.max(isPlaying ? 0.08f : 0.03f, currentSpec[c]);
-                float top = tray.bottom - padY - lvl * availH;
-                float spikeW = themeSkin == UiStyleMode.LUXURY_GOLD ? Math.max(1.6f * density, colW * 0.55f) : colW;
-                float sx = x + (colW - spikeW) * 0.5f;
-                cellRect.set(sx, top, sx + spikeW, tray.bottom - padY);
-                ledCellPaint.setColor(colColor);
-                canvas.drawRoundRect(cellRect, 1.0f * density, 1.0f * density, ledCellPaint);
-            } else {
-                int litRows = isPlaying ? Math.max(currentSpec[c] > 0.04f ? 1 : 0, Math.round(currentSpec[c] * SPEC_ROWS)) : 0;
-                for (int r = 0; r < SPEC_ROWS; r++) {
-                    float bottom = tray.bottom - padY - r * (rowH + rowGap);
-                    float top = bottom - rowH;
-                    cellRect.set(x, top, x + colW, bottom);
-                    ledCellPaint.setColor(r < litRows ? colColor : withAlpha(colColor, 0x22));
-                    canvas.drawRoundRect(cellRect, 1.4f * density, 1.4f * density, ledCellPaint);
-                }
+            int litRows = isPlaying ? Math.max(currentSpec[c] > 0.04f ? 1 : 0, Math.round(currentSpec[c] * SPEC_ROWS)) : 0;
+            for (int r = 0; r < SPEC_ROWS; r++) {
+                float bottom = tray.bottom - padY - r * (rowH + rowGap);
+                float top = bottom - rowH;
+                cellRect.set(x, top, x + colW, bottom);
+                ledCellPaint.setColor(r < litRows ? colColor : withAlpha(colColor, 0x22));
+                canvas.drawRoundRect(cellRect, 1.4f * density, 1.4f * density, ledCellPaint);
             }
 
             // Floating Peak Hold cap per band
             if (isPlaying && peakSpec[c] > 0.08f) {
                 float peakY = tray.bottom - padY - peakSpec[c] * availH;
                 peakY = Math.max(tray.top + padY, Math.min(tray.bottom - padY - 1.5f * density, peakY));
-                peakCapPaint.setColor(themeSkin == UiStyleMode.STUDIO_MASTER ? 0xF0FFFFFF : withAlpha(colColor, 0xEE));
+                peakCapPaint.setColor(withAlpha(colColor, 0xEE));
                 canvas.drawRoundRect(x, peakY, x + colW, peakY + 1.4f * density, 1f * density, 1f * density, peakCapPaint);
             }
         }
     }
 
     private int spectrumColorForSkin(float t) {
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            return lerpColor(0xFFD97706, 0xFFFDE68A, t < 0.5f ? t * 2f : (1f - t) * 2f);
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
-            return lerpColor(0xFFFACC15, 0xFFEF4444, t);
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
-            if (t < 0.35f) return lerpColor(0xFF22C55E, 0xFFFACC15, t / 0.35f);
-            if (t < 0.70f) return lerpColor(0xFFFACC15, 0xFFFF6B00, (t - 0.35f) / 0.35f);
-            return lerpColor(0xFFFF6B00, 0xFFFF2EF5, (t - 0.70f) / 0.30f);
-        } else if (themeSkin == UiStyleMode.STUDIO_MASTER) {
-            if (t < 0.45f) return lerpColor(0xFF22C55E, 0xFFD4AF37, t / 0.45f);
-            return lerpColor(0xFFD4AF37, 0xFFFB7185, (t - 0.45f) / 0.55f);
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            return lerpColor(0xFFB48811, 0xFFFEF08A, t < 0.5f ? t * 2f : (1f - t) * 2f);
+        if (themeSkin == UiStyleMode.AMBER_EMBER) {
+            return lerpColor(0xFFB83D00, 0xFFFFB273, t < 0.5f ? t * 2f : (1f - t) * 2f);
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
+            return lerpColor(0xFF9C16A6, 0xFFFF75FF, t < 0.5f ? t * 2f : (1f - t) * 2f);
+        } else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
+            return lerpColor(0xFFC43D2C, 0xFFFFB347, t);
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             return lerpColor(0xFF64748B, 0xFFFFFFFF, t < 0.5f ? t * 2f : (1f - t) * 2f);
         } else if (themeSkin == UiStyleMode.POWER_3D) {
@@ -1766,46 +1598,6 @@ public class DiscoVuGlassView extends View {
             int accentColor,
             boolean isLeftKnob) {
         float norm = (dbVal + 12f) / 30f; // -12..+18 -> 0..1
-
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
-            // 11 radial machined tick lines around the steel knob, clean GAIN L/R label underneath
-            int ticks = 11;
-            float tIn = radius + 2.0f * density;
-            float tOut = radius + 5.2f * density;
-            knobGlowDotPaint.setStrokeWidth(1.1f * density);
-            for (int i = 0; i < ticks; i++) {
-                float f = (float) i / (ticks - 1);
-                float deg = -135f + f * 270f;
-                double rad = Math.toRadians(deg - 90f);
-                boolean active = f <= norm + 0.02f;
-                knobGlowDotPaint.setColor(active ? 0xFFFDE68A : 0xAA94A3B8);
-                canvas.drawLine(
-                        cx + (float) Math.cos(rad) * tIn,
-                        cy + (float) Math.sin(rad) * tIn,
-                        cx + (float) Math.cos(rad) * tOut,
-                        cy + (float) Math.sin(rad) * tOut,
-                        knobGlowDotPaint);
-            }
-
-            avgBoxBgPaint.setColor(0xCC06080B);
-            canvas.drawCircle(cx, cy + 1.4f * density, radius + 1.4f * density, avgBoxBgPaint);
-            canvas.drawCircle(cx, cy, radius, knobMetalPaint);
-            knobRimPaint.setColor(0xFFCBD5E1);
-            canvas.drawCircle(cx, cy, radius, knobRimPaint);
-
-            float angleDeg = -135f + norm * 270f;
-            double rad = Math.toRadians(angleDeg - 90f);
-            canvas.drawLine(
-                    cx + (float) Math.cos(rad) * (radius * 0.25f),
-                    cy + (float) Math.sin(rad) * (radius * 0.25f),
-                    cx + (float) Math.cos(rad) * (radius * 0.85f),
-                    cy + (float) Math.sin(rad) * (radius * 0.85f),
-                    knobPointerPaint
-            );
-            canvas.drawText(label, cx, cy + radius + 11.5f * density, knobLabelPaint);
-            avgBoxBgPaint.setColor(0xEE070913);
-            return;
-        }
 
         canvas.drawText(label, cx, cy - radius - 4.5f * density, knobLabelPaint);
 
@@ -1941,42 +1733,6 @@ public class DiscoVuGlassView extends View {
             return true;
         }
         return super.onTouchEvent(event);
-    }
-
-    private void drawSteelQuickKeycap(
-            Canvas canvas,
-            RectF rect,
-            float corner,
-            String label,
-            int litColor,
-            int darkColor,
-            boolean active,
-            float pressFlash) {
-        // Subtle underglow
-        quickBtnFillPaint.setColor(withAlpha(litColor, active ? 0x66 : 0x2E));
-        cellRect.set(rect.left - 1.5f * density, rect.top - 1.5f * density,
-                rect.right + 1.5f * density, rect.bottom + 1.5f * density);
-        canvas.drawRoundRect(cellRect, corner + 1.5f * density, corner + 1.5f * density, quickBtnFillPaint);
-
-        // Outer black hardware housing
-        quickBtnFillPaint.setColor(0xFF0A0C0F);
-        canvas.drawRoundRect(rect, corner, corner, quickBtnFillPaint);
-
-        // Inner beveled backlit cap
-        float inset = 2.0f * density;
-        cellRect.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset);
-        int capCol = lerpColor(darkColor, litColor, active ? 0.78f : (0.35f + 0.55f * pressFlash));
-        quickBtnFillPaint.setColor(capCol);
-        canvas.drawRoundRect(cellRect, Math.max(2f, corner - inset), Math.max(2f, corner - inset), quickBtnFillPaint);
-
-        quickBtnBorderPaint.setStrokeWidth(1.2f * density);
-        quickBtnBorderPaint.setColor(active ? 0xFFFDE68A : withAlpha(litColor, 0x99));
-        canvas.drawRoundRect(cellRect, Math.max(2f, corner - inset), Math.max(2f, corner - inset), quickBtnBorderPaint);
-
-        quickBtnTitlePaint.setTextSize(8.2f * density);
-        quickBtnTitlePaint.setColor(active || pressFlash > 0.1f ? 0xFFFFFFFF : 0xFFE2E8F0);
-        float textY = cellRect.centerY() - (quickBtnTitlePaint.descent() + quickBtnTitlePaint.ascent()) * 0.5f;
-        canvas.drawText(label, cellRect.centerX(), textY, quickBtnTitlePaint);
     }
 
     private void drawQuickModePill(

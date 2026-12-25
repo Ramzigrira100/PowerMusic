@@ -288,7 +288,14 @@ public class AudioFxEngine {
     private volatile long realClipHoldUntilMs = 0L;
     private volatile long limiterHoldUntilMs = 0L;
     private volatile int latestBitDepth = 24;
-    private volatile float latestPhaseCorrelation = 1.0f;
+    /** NaN = undefined (silence / mono fallback); consumers show "--". */
+    private volatile float latestPhaseCorrelation = Float.NaN;
+    private volatile float latestMasterVuDb = -48.0f;
+    // Visualizer-fallback Bass % smoothing state (power domain, tau 600 ms,
+    // same definition as the tap's bassPowerPercent).
+    private double fallbackBassPercentPower = 0.0;
+    private long fallbackBassPercentLastMs = 0L;
+    private boolean fallbackBassPercentPrimed = false;
     private volatile float latestLufsShortTerm = -48.0f;
     /** True while latest VU/Bass come from the Visualizer FFT-norm EST fallback. */
     private volatile boolean latestMetricsEstimated = false;
@@ -421,7 +428,10 @@ public class AudioFxEngine {
                 }
                 latestLeftAvgDb = frame.leftAvgDb;
                 latestRightAvgDb = frame.rightAvgDb;
+                latestMasterVuDb = frame.masterVuDb;
                 latestSplDbfs50ms = frame.splDbfs50ms;
+                fallbackBassPercentPrimed = false;
+                fallbackBassPercentLastMs = 0L;
                 boolean realClip = frame.clipDetected;
                 boolean limiterOn = dspAudioProcessor.consumeLimiterEngaged();
                 // Safety limiter is never bypassed, so its GR is reported in bypass too.
@@ -459,7 +469,7 @@ public class AudioFxEngine {
                 // tap value exactly as measured; no max() inflation between the
                 // percent and dB derivations of the same quantity.
                 latestMetricsEstimated = false;
-                latestBassPowerDb = Math.max(-48f, Math.min(5f, frame.bassPowerDb));
+                latestBassPowerDb = Math.max(-48f, Math.min(12f, frame.bassPowerDb));
                 latestBassPowerPercent = Math.max(0, Math.min(100, frame.bassPowerPercent));
                 float liveBassEnergy = frame.bassEnergy;
                 latestNyquistRatio = frame.nyquistExtensionRatio;
@@ -686,7 +696,13 @@ public class AudioFxEngine {
             playbackStartedAtMs = 0L;
             latestLeftAvgDb = -48.0f;
             latestRightAvgDb = -48.0f;
-            latestSplDbfs50ms = -48.0f;
+            latestMasterVuDb = -48.0f;
+            latestPhaseCorrelation = Float.NaN;
+            latestBassPowerDb = -48.0f;
+            latestBassPowerPercent = 0;
+            fallbackBassPercentPrimed = false;
+            fallbackBassPercentLastMs = 0L;
+            latestSplDbfs50ms = AudioSpectrumTapProcessor.DBFS_FLOOR;
             latestLiveBpm = 0.0f;
             latestKeyLabel = "--";
             latestCamelot = "--";
@@ -1283,11 +1299,26 @@ public class AudioFxEngine {
                     float bass = bassSum / 8.0f;
                     float treble = trebleCount > 0 ? trebleSum / trebleCount : energy;
                     // EST fallback: Visualizer FFT magnitude norm mapped linearly
-                    // -24..+5 (relative level only, uncalibrated). Flagged via
-                    // isLatestMetricsEstimated() so displays can mark [EST].
+                    // -16.5..+12.5 VU (0 VU = -18 dBFS; relative level only,
+                    // uncalibrated), silence-gated like the bass estimate.
+                    // Flagged via isLatestMetricsEstimated() so displays can
+                    // mark [EST]. Level travel sent to listeners is derived
+                    // from this dB through the unified scale, never the raw
+                    // FFT norm (which put 0 VU at travel ~0.57 instead of 0.630
+                    // and disagreed with the printed dB).
                     latestMetricsEstimated = true;
-                    latestLeftAvgDb = Math.max(-24f, Math.min(5.0f, -24f + energy * 29f));
-                    latestRightAvgDb = latestLeftAvgDb;
+                    float masterEstDb = energy > 0.02f
+                            ? Math.max(-48f, Math.min(12f, -16.5f + energy * 29f))
+                            : -48f;
+                    latestLeftAvgDb = masterEstDb;
+                    latestRightAvgDb = masterEstDb;
+                    latestMasterVuDb = masterEstDb;
+                    // SPL/RMS estimate follows the same EST value instead of
+                    // keeping the last tap RMS forever: rmsDbfs = VU - 18.
+                    // Silence = the dBFS floor sentinel, no invented SPL.
+                    latestSplDbfs50ms = masterEstDb > -47f
+                            ? masterEstDb + AudioSpectrumTapProcessor.VU_REFERENCE_DBFS
+                            : AudioSpectrumTapProcessor.DBFS_FLOOR;
                     long fbNow = SystemClock.uptimeMillis();
                     // An FFT-magnitude estimate is NOT real digital clipping, so never light the CLIP LED from it.
                     // Real clipping is reported by the PCM tap path above.
@@ -1305,13 +1336,32 @@ public class AudioFxEngine {
                     // displays must show "-- EST" while latestMetricsEstimated.
                     latestLufsShortTerm = -60f;
                     latestCrestFactorDb = 0f;
-                    latestPhaseCorrelation = 0f;
-                    // Relative EST bass level (same declared -24..+5 mapping);
+                    latestPhaseCorrelation = Float.NaN; // mono FFT: undefined, not 0
+                    // Relative EST bass level (same declared mapping);
                     // system mute does not zero a digital measurement.
-                    float estDb = bass > 0.02f ? Math.max(-48f, Math.min(5f, -24f + bass * 29f)) : -48f;
+                    float estDb = bass > 0.02f ? Math.max(-48f, Math.min(12f, -16.5f + bass * 29f)) : -48f;
                     latestBassPowerDb = estDb;
+                    // Bass % with the tap's definition: bass power integrated
+                    // with tau 600 ms, % = 100*bassScaleNorm(dB of that power).
+                    // The instantaneous % swung with every FFT frame.
+                    long pctNowMs = SystemClock.uptimeMillis();
+                    double estPower = Math.pow(10.0, estDb / 10.0);
+                    if (!fallbackBassPercentPrimed) {
+                        fallbackBassPercentPower = estPower;
+                        fallbackBassPercentPrimed = true;
+                    } else {
+                        double dtSec = Math.max(0.0, Math.min(1.0,
+                                (pctNowMs - fallbackBassPercentLastMs) / 1000.0));
+                        double alpha = 1.0 - Math.exp(-dtSec / 0.600);
+                        fallbackBassPercentPower += (estPower - fallbackBassPercentPower) * alpha;
+                    }
+                    fallbackBassPercentLastMs = pctNowMs;
+                    float pctDb = fallbackBassPercentPower > 1e-12
+                            ? (float) Math.max(-48.0, Math.min(12.0,
+                                    10.0 * Math.log10(fallbackBassPercentPower)))
+                            : -48f;
                     latestBassPowerPercent = Math.max(0, Math.min(100,
-                            Math.round(AudioSpectrumTapProcessor.bassDbToScaleNorm(estDb) * 100f)));
+                            Math.round(AudioSpectrumTapProcessor.bassDbToScaleNorm(pctDb) * 100f)));
                     synchronized (xyLock) {
                         Arrays.fill(latestXyLeft, 0f);
                         Arrays.fill(latestXyRight, 0f);
@@ -1322,7 +1372,9 @@ public class AudioFxEngine {
                         }
                     }
                     if (rich != null) {
-                        rich.onSpectrumFrame(bars, energy, energy, energy, bass, treble, audioTapProcessor.getSampleRateHz());
+                        float estLevel = AudioSpectrumTapProcessor.vuDbToScaleNorm(masterEstDb);
+                        float estBassLevel = AudioSpectrumTapProcessor.bassDbToScaleNorm(estDb);
+                        rich.onSpectrumFrame(bars, energy, estLevel, estLevel, estBassLevel, treble, audioTapProcessor.getSampleRateHz());
                     } else if (listener != null) {
                         listener.onSpectrumData(bars, energy);
                     }
@@ -1454,6 +1506,9 @@ public class AudioFxEngine {
 
     public float getLatestLeftAvgDb() { return latestLeftAvgDb; }
     public float getLatestRightAvgDb() { return latestRightAvgDb; }
+    /** Master VU (tau 65 ms mean channel power; frame.masterVuDb, or the EST
+     *  fallback value while isLatestMetricsEstimated()). -48 = silence. */
+    public float getLatestMasterVuDb() { return latestMasterVuDb; }
     public float getLatestSplDbfs50ms() { return latestSplDbfs50ms; }
     /** Combined legacy flag: true on real clipping OR limiter activity (this frame only). */
     public boolean isLatestClipActive() { return latestClipActive; }

@@ -278,7 +278,7 @@ public class ProStudioRackView extends View {
     private final float[] xyLeft = new float[AudioSpectrumTapProcessor.XY_SAMPLE_COUNT];
     private final float[] xyRight = new float[AudioSpectrumTapProcessor.XY_SAMPLE_COUNT];
     private final float[] responseCurveDb = new float[48];
-    private float phaseCorrelation = 1.0f;
+    private float phaseCorrelation = Float.NaN;
     private float lufsShortTerm = -48.0f;
     private float crestFactorDb = 0.0f;
     private boolean metricsEstimated = false; // Visualizer EST fallback: LUFS/Crest unavailable
@@ -610,16 +610,16 @@ public class ProStudioRackView extends View {
         this.masterBypass = masterBypass;
         this.activeSnapshot = activeSnapshot == 1 ? 1 : 0;
         this.tubeEnabled = tubeEnabled;
-        this.tubeDrivePercent = tubeDrivePercent;
-        this.tapeWarmthPercent = tapeWarmthPercent;
+        if (activeTarget != TARGET_KNOB_DRIVE) this.tubeDrivePercent = tubeDrivePercent;
+        if (activeTarget != TARGET_KNOB_WARMTH) this.tapeWarmthPercent = tapeWarmthPercent;
         this.crossfeedEnabled = crossfeedEnabled;
         this.reverbEnabled = reverbEnabled;
-        this.reverbRoomPercent = reverbRoomPercent;
-        this.reverbDampPercent = reverbDampPercent;
-        this.reverbMixPercent = reverbMixPercent;
-        this.djFilterPercent = djFilterPercent;
-        this.tempoValue = tempoValue;
-        this.pitchValue = pitchValue;
+        if (activeTarget != TARGET_KNOB_ROOM) this.reverbRoomPercent = reverbRoomPercent;
+        if (activeTarget != TARGET_KNOB_DAMP) this.reverbDampPercent = reverbDampPercent;
+        if (activeTarget != TARGET_KNOB_MIX && activeTarget != TARGET_KAOSS_PAD) this.reverbMixPercent = reverbMixPercent;
+        if (activeTarget != TARGET_KNOB_DJ_FILTER && activeTarget != TARGET_KAOSS_PAD) this.djFilterPercent = djFilterPercent;
+        if (activeTarget != TARGET_KNOB_TEMPO) this.tempoValue = tempoValue;
+        if (activeTarget != TARGET_KNOB_PITCH) this.pitchValue = pitchValue;
         this.vinylBrakeEnabled = vinylBrakeEnabled;
         this.abLoopStartMs = abLoopStartMs;
         this.abLoopEndMs = abLoopEndMs;
@@ -637,9 +637,9 @@ public class ProStudioRackView extends View {
             boolean refMatchEnabled,
             int stutterDiv) {
         this.multibandEnabled = multibandEnabled;
-        this.multibandDrivePercent = multibandDrivePercent;
-        this.deEsserPercent = deEsserPercent;
-        this.vocalRemoverPercent = vocalRemoverPercent;
+        if (activeTarget != TARGET_KNOB_MB_DRIVE) this.multibandDrivePercent = multibandDrivePercent;
+        if (activeTarget != TARGET_KNOB_DE_ESS) this.deEsserPercent = deEsserPercent;
+        if (activeTarget != TARGET_KNOB_VOCAL_REM) this.vocalRemoverPercent = vocalRemoverPercent;
         this.harmanTargetEnabled = harmanTargetEnabled;
         this.hasRefProfile = hasRefProfile;
         this.refMatchEnabled = refMatchEnabled;
@@ -676,10 +676,9 @@ public class ProStudioRackView extends View {
     }
 
     private int compressorLampColor() {
-        if (themeSkin == UiStyleMode.RED_HELL) return 0xFF9A66;
-        if (themeSkin == UiStyleMode.CYBERPUNK_NEON) return 0xFFC4A0;
-        if (themeSkin == UiStyleMode.STUDIO_MASTER
-                || themeSkin == UiStyleMode.LUXURY_GOLD) return 0xFFD98A;
+        if (themeSkin == UiStyleMode.AMBER_EMBER) return 0xFFFF9A52;
+        if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) return 0xFFF575FF;
+        if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) return 0xFFFFC978;
         if (themeSkin == UiStyleMode.DARK_MINIMAL) return 0xFFE8D8;
         if (themeSkin == UiStyleMode.POWER_3D) return 0xFFB8D8;
         return 0xFFC9A0;
@@ -799,56 +798,36 @@ public class ProStudioRackView extends View {
 
     private void rebuildSkinShaders(int w, int h) {
         if (w <= 0 || h <= 0) return;
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
+        if (themeSkin == UiStyleMode.AMBER_EMBER) {
             outerGlassPaint.setShader(new LinearGradient(
                     outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xF2252A30, 0xF2181C21, 0xF5111418},
+                    new int[]{0xF4181C22, 0xF4111419, 0xF60B0D11},
                     new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
             outerRimPaint.setShader(new LinearGradient(
                     outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xFF7B848E, 0xFF4B5563, 0xFF6B7280},
+                    new int[]{0xFF3E4550, 0xFFFF6A1A, 0xFF3E4550},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x665A636E);
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
+            subPanelBorderPaint.setColor(0x66FF6A1A);
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
             outerGlassPaint.setShader(new LinearGradient(
                     outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xF4160405, 0xF40C0203, 0xF6070101},
+                    new int[]{0xF425202A, 0xF41B1720, 0xF6131017},
                     new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
             outerRimPaint.setShader(new LinearGradient(
                     outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xFFEF4444, 0xFFF97316, 0xFFDC2626},
+                    new int[]{0xFF564B5F, 0xFFE62EE6, 0xFF564B5F},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x77EF4444);
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
+            subPanelBorderPaint.setColor(0x66E62EE6);
+        } else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
             outerGlassPaint.setShader(new LinearGradient(
                     outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xF00B081B, 0xF2060410, 0xF504020B},
+                    new int[]{0xF41B212B, 0xF412161E, 0xF60C0F16},
                     new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
             outerRimPaint.setShader(new LinearGradient(
                     outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xFF00F0FF, 0xFF8B5CF6, 0xFFFF2EF5},
+                    new int[]{0xFF6B7482, 0xFFFFB347, 0xFF555E6C},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x6600F0FF);
-        } else if (themeSkin == UiStyleMode.STUDIO_MASTER) {
-            outerGlassPaint.setShader(new LinearGradient(
-                    outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xF21D2229, 0xF214181E, 0xF60D1015},
-                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-            outerRimPaint.setShader(new LinearGradient(
-                    outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xCCD4AF37, 0x8894A3B8, 0xCCB45309},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x66D4AF37);
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            outerGlassPaint.setShader(new LinearGradient(
-                    outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xF6100D06, 0xF6090703, 0xFA050402},
-                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-            outerRimPaint.setShader(new LinearGradient(
-                    outerRect.left, outerRect.top, outerRect.right, outerRect.bottom,
-                    new int[]{0xFFF5D061, 0xFFD4AF37, 0xFFB48811},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x77D4AF37);
+            subPanelBorderPaint.setColor(0x66FFB347);
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             outerGlassPaint.setShader(null);
             outerGlassPaint.setColor(0xFF020203);
@@ -1243,12 +1222,16 @@ public class ProStudioRackView extends View {
         canvas.drawRoundRect(tempRect, 9f * density, 9f * density, subPanelPaint);
         canvas.drawRoundRect(tempRect, 9f * density, 9f * density, subPanelBorderPaint);
 
-        float corr = Math.max(-1f, Math.min(1f, phaseCorrelation));
-        int corrColor = corr >= 0.2f ? 0xFF34D399 : (corr >= 0f ? 0xFFFBBF24 : 0xFFFB7185);
-        int corrHundredths = Math.round(corr * 100f);
+        boolean corrValid = Float.isFinite(phaseCorrelation);
+        float corr = corrValid ? Math.max(-1f, Math.min(1f, phaseCorrelation)) : 0f;
+        int corrColor = !corrValid ? 0xFF64748B
+                : (corr >= 0.2f ? 0xFF34D399 : (corr >= 0f ? 0xFFFBBF24 : 0xFFFB7185));
+        int corrHundredths = corrValid ? Math.round(corr * 100f) : Integer.MIN_VALUE;
         if (cachedPhaseHundredths != corrHundredths) {
             cachedPhaseHundredths = corrHundredths;
-            cachedPhaseStr = String.format(Locale.US, "PHASE CORR  %+.2f", corrHundredths / 100f);
+            cachedPhaseStr = corrValid
+                    ? String.format(Locale.US, "PHASE CORR  %+.2f", corrHundredths / 100f)
+                    : "PHASE CORR  --";
         }
         labelSmallPaint.setColor(0xFF94A3B8);
         canvas.drawText(cachedPhaseStr,
@@ -1262,10 +1245,12 @@ public class ProStudioRackView extends View {
         scopeGridPaint.setStrokeWidth(0.9f * density);
         float midX = (barL + barR) * 0.5f;
         float corrX = midX + corr * (barR - barL) * 0.5f;
-        ledHaloPaint.setColor((corrColor & 0x00FFFFFF) | 0x55000000);
-        canvas.drawCircle(corrX, barY, 6.5f * density, ledHaloPaint);
-        ledPaint.setColor(corrColor);
-        canvas.drawCircle(corrX, barY, 3.3f * density, ledPaint);
+        if (corrValid) {
+            ledHaloPaint.setColor((corrColor & 0x00FFFFFF) | 0x55000000);
+            canvas.drawCircle(corrX, barY, 6.5f * density, ledHaloPaint);
+            ledPaint.setColor(corrColor);
+            canvas.drawCircle(corrX, barY, 3.3f * density, ledPaint);
+        }
 
         float statsTop = phaseBot + 5f * density;
         float statsBot = ct + ch * 0.55f;

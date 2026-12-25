@@ -11,6 +11,7 @@ import android.util.AttributeSet;
 import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.powermusic.audio.AudioSpectrumTapProcessor;
 
 /**
  * Vertical segmented capsule LED level meter (Left / Right) framing the player card.
@@ -43,9 +44,14 @@ public class SideLedMeterView extends View {
     private LedColorScheme colorScheme = LedColorScheme.BLUE_CYAN;
     private int channel = CHANNEL_LEFT;
     private boolean isPlaying = false;
-    private float targetLevel = 0.08f;
-    private float currentLevel = 0.08f;
-    private float peakLevel = 0.08f;
+    private float targetLevel = 0f;
+    private float currentLevel = 0f;
+    private float peakLevel = 0f;
+    // Peak marker stored in dB (VU when fed by updateStereoLevel, dBFS on the
+    // -60..0 scale for the legacy spectrum input), hang 1.5 s, fall 12 dB/s.
+    // peakLevel is the derived norm for drawing only.
+    private float peakDb = -48f;
+    private boolean levelIsVuScale = true;
     private long lastSpectrumTimeMs = 0L;
     private long lastPeakTimeMs = 0L;
     private long lastAnimFrameMs = 0L;
@@ -151,6 +157,7 @@ public class SideLedMeterView extends View {
 
     /** One channel's VU scale travel (frame.leftLevel or rightLevel; true stereo). */
     public void updateStereoLevel(float channelLevel) {
+        this.levelIsVuScale = true;
         this.targetLevel = Float.isFinite(channelLevel)
                 ? Math.max(0f, Math.min(1f, channelLevel)) : 0f;
         this.lastSpectrumTimeMs = SystemClock.uptimeMillis();
@@ -160,6 +167,7 @@ public class SideLedMeterView extends View {
     }
 
     public void updateSpectrum(@Nullable float[] bars, float energy) {
+        this.levelIsVuScale = false; // legacy norm is (dBFS+60)/60, not VU travel
         float chEnergy = energy;
         if (bars != null && bars.length > 0) {
             float sum = 0f;
@@ -256,13 +264,21 @@ public class SideLedMeterView extends View {
         float diff = targetLevel - currentLevel;
         currentLevel = targetLevel;
 
-        if (currentLevel >= peakLevel) {
-            peakLevel = currentLevel;
+        // Peak marker in dB: instant rise, 1.5 s hang, 12 dB/s fall, never
+        // below the live value. (Falling 0.20 norm/s is 12 dB/s only on a
+        // linear 60 dB scale, not on the non-linear VU travel.)
+        float sourceDb = levelIsVuScale
+                ? AudioSpectrumTapProcessor.vuScaleNormToDb(currentLevel)
+                : currentLevel * 60f - 60f;
+        if (sourceDb >= peakDb) {
+            peakDb = sourceDb;
             lastPeakTimeMs = now;
         } else if (now - lastPeakTimeMs > 1500L) {
-            // Peak marker fall 12 dB/s on the 60 dB scale = 0.20 norm/s
-            peakLevel = Math.max(currentLevel, peakLevel - dt * 0.20f);
+            peakDb = Math.max(sourceDb, peakDb - 12f * dt);
         }
+        peakLevel = levelIsVuScale
+                ? AudioSpectrumTapProcessor.vuDbToScaleNorm(peakDb)
+                : Math.max(0f, Math.min(1f, (peakDb + 60f) / 60f));
 
         float pad = 1.2f * density;
         float radius = (w - pad * 2f) * 0.5f;

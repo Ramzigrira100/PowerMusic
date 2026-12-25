@@ -8,7 +8,6 @@ import com.powermusic.BuildConfig;
 import com.powermusic.model.YoutubeTrack;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,10 +28,6 @@ public class YoutubeRepository {
     private static final Pattern PLAYLIST_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{8,80}$");
     private static final int MAX_TITLE_LEN = 180;
     private static final int MAX_CHANNEL_LEN = 120;
-    private static final Pattern URL_EXTRACTOR_PATTERN = Pattern.compile(
-            "(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|embed/|shorts/|live/)|youtu\\.be/|music\\.youtube\\.com/watch\\?(?:.*&)?v=)([A-Za-z0-9_-]{11})",
-            Pattern.CASE_INSENSITIVE
-    );
 
     private final SharedPreferences prefs;
 
@@ -52,28 +47,39 @@ public class YoutubeRepository {
             return trimmed;
         }
 
-        Matcher matcher = URL_EXTRACTOR_PATTERN.matcher(trimmed);
-        if (matcher.find()) {
-            String candidate = matcher.group(1);
-            if (candidate != null && VIDEO_ID_PATTERN.matcher(candidate).matches()) {
-                return candidate;
-            }
-        }
-
         try {
-            Uri uri = Uri.parse(trimmed);
+            // Validate the host BEFORE extracting anything: a substring
+            // search would also match lookalikes such as
+            // notyoutube.com/watch?v=..., youtube.com.evil.com/... or
+            // evil.com/youtube.com/watch?v=...
+            String candidate = trimmed.contains("://") ? trimmed : "https://" + trimmed;
+            Uri uri = Uri.parse(candidate);
+            String scheme = uri.getScheme();
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+                return null;
+            }
             if (!isYoutubeHost(uri.getHost())) {
+                return null;
+            }
+            String host = uri.getHost().toLowerCase(java.util.Locale.US);
+            List<String> segments = uri.getPathSegments();
+            if ("youtu.be".equals(host)) {
+                if (segments != null && !segments.isEmpty()) {
+                    String id = segments.get(0);
+                    if (VIDEO_ID_PATTERN.matcher(id).matches()) return id;
+                }
                 return null;
             }
             String vParam = uri.getQueryParameter("v");
             if (vParam != null && VIDEO_ID_PATTERN.matcher(vParam).matches()) {
                 return vParam;
             }
-            List<String> segments = uri.getPathSegments();
-            if (segments != null && !segments.isEmpty()) {
-                String last = segments.get(segments.size() - 1);
-                if (VIDEO_ID_PATTERN.matcher(last).matches()) {
-                    return last;
+            if (segments != null && segments.size() >= 2) {
+                String prefix = segments.get(0);
+                if ("shorts".equals(prefix) || "embed".equals(prefix)
+                        || "live".equals(prefix) || "v".equals(prefix)) {
+                    String id = segments.get(1);
+                    if (VIDEO_ID_PATTERN.matcher(id).matches()) return id;
                 }
             }
         } catch (Throwable ignored) {}
@@ -91,7 +97,9 @@ public class YoutubeRepository {
     public static String extractPlaylistId(String input) {
         if (input == null) return null;
         try {
-            Uri uri = Uri.parse(input.trim());
+            String trimmed = input.trim();
+            String candidate = trimmed.contains("://") ? trimmed : "https://" + trimmed;
+            Uri uri = Uri.parse(candidate);
             if (!isYoutubeHost(uri.getHost())) return null;
             String list = uri.getQueryParameter("list");
             if (list != null) {

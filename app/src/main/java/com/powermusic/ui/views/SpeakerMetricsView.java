@@ -1,6 +1,7 @@
 package com.powermusic.ui.views;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -9,6 +10,9 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.os.Build;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
@@ -26,7 +30,14 @@ import java.util.Locale;
  *  3. SPL [EST]         - acoustic SPL cannot be measured from PCM. Shown only as an
  *                         estimate with an explicit assumed reference: 0 dBFS RMS at
  *                         maximum volume = {@link #SPL_REF_DB_AT_FULL_SCALE} dB SPL
- *                         (uncalibrated). splEst = ref + rmsDbfs + 20*log10(volume).
+ *                         (uncalibrated). splEst = ref + rmsDbfs + real route volume dB
+ *                         + spl_calibration_offset_db (user calibration, same
+ *                         "neon_pro_hearing_safety" preference the warning lamps
+ *                         and hearing dose use; 0 = uncalibrated, tagged [CAL]
+ *                         when set). Shown with tenths; warn at >=85.0 dB SPL EST
+ *                         by the printed tenths, never by a rounded integer
+ *                         (84.6 must not warn). No extra SPL smoothing: the RMS
+ *                         input is already integrated in the tap (tau 25 ms).
  *  4. STEREO BALANCE    - real R-L difference in dB (from per-channel VU dB).
  *  5. FREQUENCY RESPONSE- post-EQ curve supplied by the DSP engine, ±dB deviation.
  *  6. FATIGUE [EST]     - estimate derived from the estimated SPL above; treat as
@@ -37,6 +48,11 @@ public class SpeakerMetricsView extends View {
     private static final int RESPONSE_POINTS = 48;
     /** Assumed, UNCALIBRATED reference for the SPL estimate: dB SPL at 0 dBFS RMS, max volume. */
     public static final float SPL_REF_DB_AT_FULL_SCALE = 105.0f;
+    private float cachedVolumeDb = Float.NaN;
+    private long volumeDbReadAtMs = 0L;
+    private SharedPreferences hearingPrefs;
+    private float cachedSplCalibDb = 0f;
+    private long splCalibReadAtMs = 0L;
 
     private final Paint outerGlassPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Paint outerRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -132,8 +148,8 @@ public class SpeakerMetricsView extends View {
     private int cachedTempC = -1;
     private int cachedThmPct = -1;
     private String cachedThmText = "-- • NO SIGNAL";
-    private int cachedSplInt = -1;
-    private String cachedSplText = "-- dB SPL";
+    private int cachedSplTenths = Integer.MIN_VALUE;
+    private String cachedSplText = "--.- dB SPL";
     private String cachedSplSub = "NO SIGNAL";
     private int cachedBalPct = Integer.MIN_VALUE;
     private String cachedBalText = "--";
@@ -176,6 +192,8 @@ public class SpeakerMetricsView extends View {
 
     private void init(Context context) {
         density = context.getResources().getDisplayMetrics().density;
+        hearingPrefs = context.getSharedPreferences(
+                "neon_pro_hearing_safety", Context.MODE_PRIVATE);
         for (int i = 0; i < 6; i++) {
             cardRects[i] = new RectF();
         }
@@ -262,24 +280,24 @@ public class SpeakerMetricsView extends View {
         UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_COSMIC;
         this.themeSkin = safe;
         this.isLightSkin = !safe.isDarkCanvas;
-        if (safe == UiStyleMode.INDUSTRIAL_STEEL) {
-            accentPrimary = 0xFFF59E0B;
-            accentSecondary = 0xFF38BDF8;
-            chassisBorderColor = 0x80F59E0B;
-            cardBgColor = 0xD912161E;
-            cardNeutralBorder = 0x44CBD5E1;
-        } else if (safe == UiStyleMode.RED_HELL) {
-            accentPrimary = 0xFFFF3B5C;
-            accentSecondary = 0xFFFF9800;
-            chassisBorderColor = 0x80FF3B5C;
-            cardBgColor = 0xD9180B10;
-            cardNeutralBorder = 0x44FF3B5C;
-        } else if (safe == UiStyleMode.LUXURY_GOLD) {
-            accentPrimary = 0xFFFACC15;
-            accentSecondary = 0xFF38BDF8;
-            chassisBorderColor = 0x77FACC15;
-            cardBgColor = 0xD914120E;
-            cardNeutralBorder = 0x40FACC15;
+        if (safe == UiStyleMode.AMBER_EMBER) {
+            accentPrimary = 0xFFFF6A1A;
+            accentSecondary = 0xFFFFB273;
+            chassisBorderColor = 0x80FF6A1A;
+            cardBgColor = 0xE614171C;
+            cardNeutralBorder = 0x44FF8E3C;
+        } else if (safe == UiStyleMode.MAGENTA_BIG_KNOB) {
+            accentPrimary = 0xFFE62EE6;
+            accentSecondary = 0xFFFF75FF;
+            chassisBorderColor = 0x80E62EE6;
+            cardBgColor = 0xE61C1921;
+            cardNeutralBorder = 0x44E62EE6;
+        } else if (safe == UiStyleMode.MAGMA_TUBE_RACK) {
+            accentPrimary = 0xFFFFB347;
+            accentSecondary = 0xFFC43D2C;
+            chassisBorderColor = 0x80FFB347;
+            cardBgColor = 0xE612161E;
+            cardNeutralBorder = 0x446B7482;
         } else if (isLightSkin) {
             accentPrimary = 0xFF0284C7;
             accentSecondary = 0xFF7C3AED;
@@ -295,6 +313,61 @@ public class SpeakerMetricsView extends View {
         }
         rebuildStaticShaders(getWidth(), getHeight());
         invalidate();
+    }
+
+    /** Real STREAM_MUSIC attenuation dB on the active route (API 28+), NaN if unknown. */
+    private float readVolumeDb() {
+        long now = SystemClock.uptimeMillis();
+        if (now - volumeDbReadAtMs < 250L) return cachedVolumeDb;
+        volumeDbReadAtMs = now;
+        cachedVolumeDb = Float.NaN;
+        if (Build.VERSION.SDK_INT < 28) return cachedVolumeDb;
+        try {
+            AudioManager am = (AudioManager) getContext()
+                    .getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return cachedVolumeDb;
+            int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (cur <= 0) return cachedVolumeDb;
+            int deviceType = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            for (AudioDeviceInfo dev : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                int t = dev.getType();
+                if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || t == AudioDeviceInfo.TYPE_BLE_HEADSET
+                        || t == AudioDeviceInfo.TYPE_BLE_SPEAKER) {
+                    deviceType = t;
+                    break;
+                }
+                if (t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                        || t == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                        || t == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                    deviceType = t;
+                }
+            }
+            float db = am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, cur, deviceType);
+            if (Float.isFinite(db) && db <= 0.5f && db >= -80f) cachedVolumeDb = db;
+        } catch (Throwable ignored) {
+            cachedVolumeDb = Float.NaN;
+        }
+        return cachedVolumeDb;
+    }
+
+    /** User SPL calibration offset dB (spl_calibration_offset_db), clamped
+     *  +-30 dB, re-read at most every 250 ms. 0 = uncalibrated reference. */
+    private float readSplCalibrationDb() {
+        long now = SystemClock.uptimeMillis();
+        if (now - splCalibReadAtMs < 250L) return cachedSplCalibDb;
+        splCalibReadAtMs = now;
+        float calibDb = 0f;
+        if (hearingPrefs != null) {
+            try {
+                calibDb = hearingPrefs.getFloat("spl_calibration_offset_db", 0f);
+            } catch (ClassCastException ignored) {
+                calibDb = 0f;
+            }
+        }
+        if (!Float.isFinite(calibDb)) calibDb = 0f;
+        cachedSplCalibDb = Math.max(-30f, Math.min(30f, calibDb));
+        return cachedSplCalibDb;
     }
 
     public void setPlaying(boolean playing) {
@@ -451,22 +524,29 @@ public class SpeakerMetricsView extends View {
         if (thermalLoadNorm < 0.002f) thermalLoadNorm = 0f;
 
         // 3. SPL ESTIMATE: ref (assumed, uncalibrated) + RMS dBFS + full volume dB.
-        // rawSplDbfs50ms is short RMS dBFS; rawLeft/RightAvgDb are VU dB -> dBFS = VU-10.5.
+        // rawSplDbfs50ms is short RMS dBFS; rawLeft/RightAvgDb are VU dB -> dBFS = VU + VU_REFERENCE (-18).
         float targetSpl = 0f;
         if (activeAudio && (rawSplDbfs50ms > -70f || rawLeftAvgDb > -45f || rawRightAvgDb > -45f)) {
             float stereoRmsDbfs;
             if (rawSplDbfs50ms > -70f) {
                 stereoRmsDbfs = rawSplDbfs50ms;
             } else {
-                double powL = Math.pow(10.0, (rawLeftAvgDb - 10.5f) / 10.0);
-                double powR = Math.pow(10.0, (rawRightAvgDb - 10.5f) / 10.0);
+                double powL = Math.pow(10.0, (rawLeftAvgDb + com.powermusic.audio.AudioSpectrumTapProcessor.VU_REFERENCE_DBFS) / 10.0);
+                double powR = Math.pow(10.0, (rawRightAvgDb + com.powermusic.audio.AudioSpectrumTapProcessor.VU_REFERENCE_DBFS) / 10.0);
                 stereoRmsDbfs = (float) (10.0 * Math.log10(Math.max(1e-12, 0.5 * (powL + powR))));
             }
-            float volDb = (float) (20.0 * Math.log10(Math.max(1e-4, rawOutputVolScale)));
-            targetSpl = SPL_REF_DB_AT_FULL_SCALE + stereoRmsDbfs + volDb;
+            // 6.2.21: real route attenuation dB, not 20*log10(index/max)
+            // (index fraction is not amplitude; Bluetooth SPL dropped
+            // illogically). Linear form only as pre-API-28 EST fallback.
+            float realVolDb = readVolumeDb();
+            float volDb = Float.isFinite(realVolDb) ? realVolDb
+                    : (float) (20.0 * Math.log10(Math.max(1e-4, rawOutputVolScale)));
+            targetSpl = SPL_REF_DB_AT_FULL_SCALE + stereoRmsDbfs + volDb
+                    + readSplCalibrationDb();
         }
-        float splAlpha = 1f - (float) Math.exp(-dt / (targetSpl > splDb ? 0.012 : 0.050));
-        splDb += (targetSpl - splDb) * splAlpha;
+        // No extra smoothing stage (was attack tau 12 ms / decay tau 50 ms on
+        // top of the tap's tau 25 ms RMS): show the estimate as computed.
+        splDb = targetSpl;
 
         // 4. STEREO BALANCE METER (real latestLeftAvgDb - latestRightAvgDb)
         float targetDiff = 0f;
@@ -525,15 +605,19 @@ public class SpeakerMetricsView extends View {
             }
         }
 
-        int splInt = activeAudio ? Math.round(splDb) : -1;
-        if (splInt != cachedSplInt) {
-            cachedSplInt = splInt;
+        // Tenths, and the warning follows the printed tenths: 84.6 dB prints
+        // "84.6" and does not warn (the old rounded int warned at 84.5+).
+        int splTenths = activeAudio ? Math.round(splDb * 10f) : Integer.MIN_VALUE;
+        if (splTenths != cachedSplTenths) {
+            cachedSplTenths = splTenths;
+            boolean calibrated = readSplCalibrationDb() != 0f;
             cachedSplText = activeAudio
-                    ? String.format(Locale.US, "%d dB SPL", splInt)
-                    : "-- dB SPL";
+                    ? String.format(Locale.US, "%.1f dB SPL", splTenths / 10f)
+                    : "--.- dB SPL";
             cachedSplSub = !activeAudio ? "EST • NO SIGNAL"
-                    : (splInt > 110 ? "EST UNCAL • WARN >110"
-                    : "EST UNCAL • REF 105@0dBFS");
+                    : (splTenths >= 850
+                            ? (calibrated ? "EST CAL • WARN >=85.0" : "EST UNCAL • WARN >=85.0")
+                            : (calibrated ? "EST CAL • REF 105@0dBFS" : "EST UNCAL • REF 105@0dBFS"));
         }
 
         int balTenths = activeAudio
@@ -579,7 +663,7 @@ public class SpeakerMetricsView extends View {
             }
         }
 
-        boolean anyWarn = excPct >= 85 || thmPct >= 80 || (activeAudio && splInt > 110) || fatPct >= 75;
+        boolean anyWarn = excPct >= 85 || thmPct >= 80 || (activeAudio && splTenths >= 850) || fatPct >= 75;
         int devCode = ("bluetooth".equals(outputDeviceKey) ? 1 : ("wired".equals(outputDeviceKey) ? 2 : 0))
                 | (anyWarn ? 8 : 0) | (activeAudio ? 16 : 0);
         if (devCode != cachedDevBadgeState) {
@@ -762,7 +846,7 @@ public class SpeakerMetricsView extends View {
         canvas.drawText("SPEAKER METRICS • REAL-TIME MONITOR", headerRect.left + 8f * density, hdrTextY, headerTextPaint);
 
         boolean anyWarn = cachedExcPct >= 85 || cachedThmPct >= 80
-                || (playing && cachedSplInt > 110) || cachedFatPct >= 75;
+                || (playing && cachedSplTenths >= 850) || cachedFatPct >= 75;
         badgeBgPaint.setColor(anyWarn ? 0xCC3B0D14 : 0xCC091826);
         badgeBorderPaint.setColor(anyWarn ? 0xEEFF4D6D : chassisBorderColor);
         canvas.drawRoundRect(statusPillRect, 6f * density, 6f * density, badgeBgPaint);
@@ -873,7 +957,7 @@ public class SpeakerMetricsView extends View {
     }
 
     private void drawSplCard(Canvas canvas, RectF r) {
-        boolean warn = playing && cachedSplInt > 110;
+        boolean warn = playing && cachedSplTenths >= 850; // >=85.0 printed tenths; NIOSH 85/8h dose-rate criterion (EST)
         drawCardShell(canvas, r, warn, 0xEEFF4D6D, "SPL SIM [EST]");
 
         // Acoustic bars mini glyph

@@ -58,8 +58,10 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
     private static final long CLIP_HOLD_MS = 200L;            // 200 ms CLIP latch
     private static final int QUEUE_CAPACITY = 48;
 
-    /** VU calibration: 0 VU = -10.5 dBFS RMS. vuDb = rmsDbfs - VU_REFERENCE_DBFS. */
-    public static final float VU_REFERENCE_DBFS = -10.5f;
+    /** VU calibration: 0 VU = -18 dBFS RMS (EBU alignment level). The old -10.5
+     *  reference read 7.5 dB low on EVERY theme, so maximum clean power stayed
+     *  in the green OK zone. vuDb = rmsDbfs - VU_REFERENCE_DBFS. */
+    public static final float VU_REFERENCE_DBFS = -18.0f;
     /** VU integration: power-domain tau; 99% of step power in ~300 ms (ANSI C16.5). */
     public static final double VU_TAU_SEC = 0.065;
     /** Short-term RMS integration tau (~50 ms effective rectangular window). */
@@ -152,7 +154,7 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
          * calibrated playback chain; views must label any SPL figure as an estimate.
          */
         public float splDbfs50ms = DBFS_FLOOR;
-        /** Legacy alias of leftVuDb (VU-referenced dB, 0 VU = -10.5 dBFS RMS). */
+        /** Legacy alias of leftVuDb (VU-referenced dB, 0 VU = -18 dBFS RMS). */
         public float leftAvgDb = -48.0f;
         public float rightAvgDb = -48.0f;
         // ---- Unified measurement snapshot (single source for all themes) ----
@@ -163,9 +165,17 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         public float rmsDbfsShort = DBFS_FLOOR;
         /** Integrated stereo RMS (tau 3 s, unweighted), dBFS. */
         public float rmsDbfsIntegrated = DBFS_FLOOR;
-        /** VU level per channel, VU units (0 VU = -10.5 dBFS RMS, tau 65 ms). */
+        /** VU level per channel, VU units (0 VU = -18 dBFS RMS, tau 65 ms). */
         public float leftVuDb = -48.0f;
         public float rightVuDb = -48.0f;
+        /**
+         * Master (stereo) VU, VU units: power-domain tau 65 ms integration of the
+         * MEAN channel power 0.5*(P_L+P_R), then 10*log10(P) - VU_REFERENCE_DBFS,
+         * clamped -48..+12. This is the one master reading for every theme; it is
+         * NOT the dB average of left/right and NOT rmsDbfsShort (tau 25 ms)
+         * re-referenced. Example: L at 0 VU with R silent reads -3.01 VU.
+         */
+        public float masterVuDb = -48.0f;
         /** VU peak-hold per channel (hang 1.5 s, fall 12 dB/s), VU units. */
         public float leftVuPeakHoldDb = -48.0f;
         public float rightVuPeakHoldDb = -48.0f;
@@ -181,7 +191,12 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         public float truePeakHoldDbtp = DBFS_FLOOR;
         /** True when short RMS is above -70 dBFS (signal present, not digital silence). */
         public boolean signalActive = false;
-        public float phaseCorrelation = 1.0f;
+        /**
+         * Pearson L/R correlation -1..+1 of this frame's samples. NaN when either
+         * channel is at/below -70 dBFS mean power (silence / one channel absent):
+         * correlation is undefined there, never +1.00. Consumers must show "--".
+         */
+        public float phaseCorrelation = Float.NaN;
         /** BS.1770 K-weighted LUFS short-term (tau 3 s, ungated), LUFS. */
         public float lufsShortTerm = DBFS_FLOOR;
         /** Crest factor = samplePeakDbfs - rmsDbfsShort, dB, clamped 0..30. */
@@ -244,7 +259,9 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
     };
 
     // Hardware 120Hz Bass LED scale points (-36 .. +3 dB -> 0..1 LED travel)
-    private static final float[] BASS_SCALE_DB = {-48f, -36f, -24f, -12f, -6f, -3f, 0f, 3f};
+    // Shifted +7.5 with the VU reference so Bass % / LED travel keep the same
+    // physical meaning; only the printed bass dB VU value follows 0 VU = -18.
+    private static final float[] BASS_SCALE_DB = {-40.5f, -28.5f, -16.5f, -4.5f, 1.5f, 4.5f, 7.5f, 10.5f};
     private static final float[] BASS_SCALE_NORM = {0.0f, 0.04f, 0.28f, 0.54f, 0.72f, 0.84f, 0.96f, 1.0f};
 
     private final TeeAudioProcessor teeAudioProcessor;
@@ -334,6 +351,8 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
     // Worker-thread unified ballistics state (power-domain envelopes)
     private double vuPowerL = 0.0;
     private double vuPowerR = 0.0;
+    private double vuPowerMaster = 0.0; // mean channel power, tau = VU_TAU_SEC
+    private volatile float latestMasterVuDb = -48.0f;
     private double rmsShortPowerL = 0.0;
     private double rmsShortPowerR = 0.0;
     private double rmsIntegratedPower = 0.0;
@@ -530,6 +549,15 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         return totalBufferCount;
     }
 
+    /**
+     * Latest master VU (VU units, -48..+12): tau 65 ms power integration of the
+     * mean channel power, identical to {@code SpectrumFrame.masterVuDb} of the
+     * most recently analysed frame. -48 before the first frame / after clear().
+     */
+    public float getLatestMasterVuDb() {
+        return latestMasterVuDb;
+    }
+
     public synchronized void clear() {
         resetGeneration++;
         totalBufferCount = 0L;
@@ -589,6 +617,8 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
     private void resetMeasurementState() {
         vuPowerL = 0.0;
         vuPowerR = 0.0;
+        vuPowerMaster = 0.0;
+        latestMasterVuDb = -48.0f;
         rmsShortPowerL = 0.0;
         rmsShortPowerR = 0.0;
         rmsIntegratedPower = 0.0;
@@ -1006,11 +1036,6 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
             final float rightPeak = snap.rightPeak;
             final long now = snap.captureUptimeMs;
 
-            // Stereo correlation
-            double denom = Math.sqrt(leftSqSum * rightSqSum);
-            float correlation = denom > 1e-7 ? (float) (lrProductSum / denom) : 1.0f;
-            correlation = Math.max(-1.0f, Math.min(1.0f, correlation));
-
             // ---- Unified measurement ballistics (once, here, for every theme) ----
             // dt is AUDIO time covered by the accumulators, not wall time, so dropped/
             // coalesced frames still integrate correctly.
@@ -1023,6 +1048,17 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
             double meanPower = 0.5 * (meanPowerL + meanPowerR);
             vuPowerL += (meanPowerL - vuPowerL) * alphaVu;
             vuPowerR += (meanPowerR - vuPowerR) * alphaVu;
+            // Master VU: same tau 65 ms power integration, fed with the mean
+            // channel power (not an average of the two dB readings).
+            vuPowerMaster += (meanPower - vuPowerMaster) * alphaVu;
+            // Stereo correlation of this frame. Undefined (NaN, shown "--") when
+            // either channel's mean power is at/below -70 dBFS (1e-7): silence or
+            // a missing channel must never read as perfect +1.00 correlation.
+            double geoMeanPower = Math.sqrt(meanPowerL * meanPowerR);
+            float correlation = geoMeanPower > 1e-7
+                    ? Math.max(-1.0f, Math.min(1.0f,
+                            (float) (lrProductSum / (analyzedFrames * geoMeanPower))))
+                    : Float.NaN;
             rmsShortPowerL += (meanPowerL - rmsShortPowerL) * alphaShort;
             rmsShortPowerR += (meanPowerR - rmsShortPowerR) * alphaShort;
             rmsIntegratedPower += (meanPower - rmsIntegratedPower) * alphaLong;
@@ -1039,6 +1075,8 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
                     : DBFS_FLOOR;
             float leftVuDb = powerToVuDb(vuPowerL);
             float rightVuDb = powerToVuDb(vuPowerR);
+            float masterVuDb = powerToVuDb(vuPowerMaster); // clamped -48..+12
+            latestMasterVuDb = masterVuDb;
             float leftLevel = vuDbToScaleNorm(leftVuDb);
             float rightLevel = vuDbToScaleNorm(rightVuDb);
 
@@ -1215,7 +1253,7 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
             // but from bass power integrated with tau = 600 ms instead of the
             // VU tau (65 ms) that swung the readout 65-98% between beats.
             // P_pct += (1-exp(-dt/0.600))*(P_bass-P_pct);
-            // % = round(100 * scaleNorm(10*log10(P_pct)+10.5)).
+            // % = round(100 * bassScaleNorm(10*log10(P_pct) - VU_REFERENCE_DBFS)).
             // combinedBassNorm (visuals/haptics) stays responsive at VU tau.
             double alphaBassPct = 1.0 - Math.exp(-dtSec / 0.600);
             bassPercentPower += (bassPower - bassPercentPower) * alphaBassPct;
@@ -1350,6 +1388,7 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
                 targetFrame.rightAvgDb = rightVuDb;
                 targetFrame.leftVuDb = leftVuDb;
                 targetFrame.rightVuDb = rightVuDb;
+                targetFrame.masterVuDb = masterVuDb;
                 targetFrame.leftVuPeakHoldDb = vuPeakHoldDbL;
                 targetFrame.rightVuPeakHoldDb = vuPeakHoldDbR;
                 targetFrame.leftRmsDbfs = leftRmsDbfs;
@@ -1620,6 +1659,7 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         outFrame.rightAvgDb = ready.rightAvgDb;
         outFrame.leftVuDb = ready.leftVuDb;
         outFrame.rightVuDb = ready.rightVuDb;
+        outFrame.masterVuDb = ready.masterVuDb;
         outFrame.leftVuPeakHoldDb = ready.leftVuPeakHoldDb;
         outFrame.rightVuPeakHoldDb = ready.rightVuPeakHoldDb;
         outFrame.leftRmsDbfs = ready.leftRmsDbfs;
@@ -1753,9 +1793,37 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         return 1f;
     }
 
+    /**
+     * Inverse of {@link #vuDbToScaleNorm}: scale travel 0..1 -> VU dB on the
+     * same piecewise scale (0 -> -20 VU, 58/92 -> 0 VU, 1 -> +3 VU). For peak
+     * markers that receive only a normalized level but must fall in dB/s.
+     */
+    public static float vuScaleNormToDb(float norm) {
+        return scaleNormToDb(norm, VU_SCALE_DB, VU_SCALE_NORM);
+    }
+
+    /** Inverse of {@link #bassDbToScaleNorm}: travel 0..1 -> bass VU-referenced dB. */
+    public static float bassScaleNormToDb(float norm) {
+        return scaleNormToDb(norm, BASS_SCALE_DB, BASS_SCALE_NORM);
+    }
+
+    private static float scaleNormToDb(float norm, float[] scaleDb, float[] scaleNorm) {
+        if (!Float.isFinite(norm) || norm <= 0f) return scaleDb[0];
+        int last = scaleDb.length - 1;
+        if (norm >= 1f) return scaleDb[last];
+        for (int i = 0; i < last; i++) {
+            if (norm <= scaleNorm[i + 1]) {
+                float span = scaleNorm[i + 1] - scaleNorm[i];
+                float t = span > 0f ? (norm - scaleNorm[i]) / span : 0f;
+                return scaleDb[i] + t * (scaleDb[i + 1] - scaleDb[i]);
+            }
+        }
+        return scaleDb[last];
+    }
+
     // ---- Unified measurement conversions (public, for integrator/views) ----
 
-    /** RMS dBFS -> VU units with the project calibration (0 VU = -10.5 dBFS RMS). */
+    /** RMS dBFS -> VU units with the project calibration (0 VU = -18 dBFS RMS). */
     public static float rmsDbfsToVuDb(float rmsDbfs) {
         return rmsDbfs - VU_REFERENCE_DBFS;
     }

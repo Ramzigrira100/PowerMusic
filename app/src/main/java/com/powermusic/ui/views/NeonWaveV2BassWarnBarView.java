@@ -152,8 +152,8 @@ public class NeonWaveV2BassWarnBarView extends View {
     }
 
     /**
-     * WARN = bass (20-120 Hz) RMS at/above -3 VU (i.e. -13.5 dBFS RMS in that band,
-     * 0 VU = -10.5 dBFS) or a real clip event. No per-device thresholds, no
+     * WARN = bass (20-120 Hz) RMS at/above -3 VU (i.e. -21 dBFS RMS in that band,
+     * 0 VU = -18 dBFS) or a real clip event. No per-device thresholds, no
      * volume gating (digital level is pre-volume), limiter activity alone is not WARN.
      * The clipOrLimiter parameter must be fed frame.clipDetected only.
      */
@@ -318,18 +318,24 @@ public class NeonWaveV2BassWarnBarView extends View {
             }
 
             String dev = getDevicePrefix();
-            if (cachedStatPct != targetBassPercent || cachedStatPlaying != playing
-                    || cachedStatMuted != muted || !dev.equals(cachedStatDev)) {
-                cachedStatPct = targetBassPercent;
+            // 6.2.21: bass % was scale position (64% = -8.7 dB VU), not
+            // power percent, and read as inconsistent beside RMS/TP dB.
+            // Show the real bass level in dB VU (0 VU = -18 dBFS RMS).
+            // Digital bass is pre-volume: phone VOL 0 on Bluetooth (headset
+            // gain independent) must not label it MUTED.
+            int bassDbTenths = Math.round(liveBassDb * 10f);
+            if (cachedStatPct != bassDbTenths || cachedStatPlaying != playing
+                    || !dev.equals(cachedStatDev)) {
+                cachedStatPct = bassDbTenths;
                 cachedStatPlaying = playing;
-                cachedStatMuted = muted;
                 cachedStatDev = dev;
-                if (muted) {
-                    cachedBassStat = dev + " • MUTED";
-                } else if (!playing) {
+                if (!playing) {
                     cachedBassStat = dev + " • BASS LEVEL";
+                } else if (liveBassDb <= -45f) {
+                    cachedBassStat = dev + " • BASS --.-dB VU";
                 } else {
-                    cachedBassStat = dev + " • BASS " + targetBassPercent + "%";
+                    cachedBassStat = dev + " • BASS "
+                            + String.format(java.util.Locale.US, "%.1fdB VU", bassDbTenths / 10f);
                 }
             }
             String bassStat = cachedBassStat;

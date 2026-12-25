@@ -311,10 +311,9 @@ public class PurificationSuiteView extends View {
     }
 
     private int compressorLampColor() {
-        if (themeSkin == UiStyleMode.RED_HELL) return 0xFF9A66;
-        if (themeSkin == UiStyleMode.CYBERPUNK_NEON) return 0xFFC4A0;
-        if (themeSkin == UiStyleMode.STUDIO_MASTER
-                || themeSkin == UiStyleMode.LUXURY_GOLD) return 0xFFD98A;
+        if (themeSkin == UiStyleMode.AMBER_EMBER) return 0xFFFF9A52;
+        if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) return 0xFFF575FF;
+        if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) return 0xFFFFC978;
         if (themeSkin == UiStyleMode.DARK_MINIMAL) return 0xFFE8D8;
         if (themeSkin == UiStyleMode.POWER_3D) return 0xFFB8D8;
         return 0xFFC9A0;
@@ -334,22 +333,30 @@ public class PurificationSuiteView extends View {
             int hpfHz,
             int lpfHz,
             int bitDepth) {
+        // 6.2.21: external sync must not overwrite the control being dragged
+        // (lossy percent<->unit conversions snapped it back mid-drag).
         if (fiveBandsDb != null) {
             for (int i = 0; i < Math.min(5, fiveBandsDb.length); i++) {
-                this.faderDb[i] = Math.max(-12f, Math.min(12f, fiveBandsDb[i]));
+                if (activeTarget != TARGET_FADER_BASE + i) {
+                    this.faderDb[i] = Math.max(-12f, Math.min(12f, fiveBandsDb[i]));
+                }
             }
         }
-        this.compRatio = Math.max(1f, Math.min(8f, compRatio));
-        this.compThresholdDb = Math.max(-30f, Math.min(0f, compThreshDb));
+        if (activeTarget != TARGET_KNOB_RATIO) {
+            this.compRatio = Math.max(1f, Math.min(8f, compRatio));
+        }
+        if (activeTarget != TARGET_KNOB_THRESH) {
+            this.compThresholdDb = Math.max(-30f, Math.min(0f, compThreshDb));
+        }
         this.noiseGateOn = noiseGateOn;
         this.noiseReductionOn = noiseReductionOn;
-        this.bassBoostDb = Math.max(0f, Math.min(12f, bassBoostDb));
-        this.trebleClarityDb = Math.max(0f, Math.min(12f, trebleClarityDb));
-        this.stereoWidthPercent = Math.max(0, Math.min(200, stereoWidthPercent));
-        this.limiterCeilingDb = Math.max(-12f, Math.min(0f, limiterCeilingDb));
+        if (activeTarget != TARGET_KNOB_BASS_BOOST) this.bassBoostDb = Math.max(0f, Math.min(12f, bassBoostDb));
+        if (activeTarget != TARGET_KNOB_TREBLE_CLARITY) this.trebleClarityDb = Math.max(0f, Math.min(12f, trebleClarityDb));
+        if (activeTarget != TARGET_KNOB_STEREO_WIDTH) this.stereoWidthPercent = Math.max(0, Math.min(200, stereoWidthPercent));
+        if (activeTarget != TARGET_KNOB_LIMITER) this.limiterCeilingDb = Math.max(-12f, Math.min(0f, limiterCeilingDb));
         this.autoGainOn = autoGainOn;
-        this.hpfHz = Math.max(20, Math.min(250, hpfHz));
-        this.lpfHz = Math.max(8000, Math.min(22000, lpfHz));
+        if (activeTarget != TARGET_KNOB_HPF) this.hpfHz = Math.max(20, Math.min(250, hpfHz));
+        if (activeTarget != TARGET_KNOB_LPF) this.lpfHz = Math.max(8000, Math.min(22000, lpfHz));
         if (bitDepth > 0) this.bitDepth = bitDepth;
         invalidate();
     }
@@ -423,36 +430,24 @@ public class PurificationSuiteView extends View {
 
     private void rebuildSkinShaders(int w, int h) {
         if (w <= 0 || h <= 0) return;
-        if (themeSkin == UiStyleMode.INDUSTRIAL_STEEL) {
+        if (themeSkin == UiStyleMode.AMBER_EMBER) {
             outerGlassPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xF2252A30, 0xF21A1D22, 0xF5121418}, null, Shader.TileMode.CLAMP));
+                    new int[]{0xF4181C22, 0xF4111419, 0xF60B0D11}, null, Shader.TileMode.CLAMP));
             outerRimPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xFF7B848E, 0xFF4B5563, 0xFF6B7280}, null, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x775A636E);
-        } else if (themeSkin == UiStyleMode.RED_HELL) {
+                    new int[]{0xFF3E4550, 0xFFFF6A1A, 0xFF3E4550}, null, Shader.TileMode.CLAMP));
+            subPanelBorderPaint.setColor(0x66FF6A1A);
+        } else if (themeSkin == UiStyleMode.MAGENTA_BIG_KNOB) {
             outerGlassPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xF4160405, 0xF40C0203, 0xF6070101}, null, Shader.TileMode.CLAMP));
+                    new int[]{0xF425202A, 0xF41B1720, 0xF6131017}, null, Shader.TileMode.CLAMP));
             outerRimPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xFFEF4444, 0xFFF97316, 0xFFDC2626}, null, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x88EF4444);
-        } else if (themeSkin == UiStyleMode.CYBERPUNK_NEON) {
+                    new int[]{0xFF564B5F, 0xFFE62EE6, 0xFF564B5F}, null, Shader.TileMode.CLAMP));
+            subPanelBorderPaint.setColor(0x66E62EE6);
+        } else if (themeSkin == UiStyleMode.MAGMA_TUBE_RACK) {
             outerGlassPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xF00B081B, 0xF2060410, 0xF504020B}, null, Shader.TileMode.CLAMP));
+                    new int[]{0xF41B212B, 0xF412161E, 0xF60C0F16}, null, Shader.TileMode.CLAMP));
             outerRimPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xFF00F0FF, 0xFF8B5CF6, 0xFFFF2EF5}, null, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x7700F0FF);
-        } else if (themeSkin == UiStyleMode.STUDIO_MASTER) {
-            outerGlassPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xF21D2229, 0xF214181E, 0xF60D1015}, null, Shader.TileMode.CLAMP));
-            outerRimPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xCCD4AF37, 0x8894A3B8, 0xCCB45309}, null, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x77D4AF37);
-        } else if (themeSkin == UiStyleMode.LUXURY_GOLD) {
-            outerGlassPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xF6100D06, 0xF6090703, 0xFA050402}, null, Shader.TileMode.CLAMP));
-            outerRimPaint.setShader(new LinearGradient(0, 0, w, h,
-                    new int[]{0xFFF5D061, 0xFFD4AF37, 0xFFB48811}, null, Shader.TileMode.CLAMP));
-            subPanelBorderPaint.setColor(0x88D4AF37);
+                    new int[]{0xFF6B7482, 0xFFFFB347, 0xFF555E6C}, null, Shader.TileMode.CLAMP));
+            subPanelBorderPaint.setColor(0x66FFB347);
         } else if (themeSkin == UiStyleMode.DARK_MINIMAL) {
             outerGlassPaint.setShader(null);
             outerGlassPaint.setColor(0xFF020203);
@@ -509,24 +504,11 @@ public class PurificationSuiteView extends View {
         lastCompLampMs = lampNowMs;
         boolean compLampFading = compBacklight.update(lampDt, compLampPlaying);
 
-        boolean isSteel = (themeSkin == UiStyleMode.INDUSTRIAL_STEEL);
         float pad = 2.5f * density;
         outerRect.set(pad, pad, w - pad, h - pad);
-        float outerCorner = (isSteel ? 10f : 18f) * density;
+        float outerCorner = 18f * density;
         canvas.drawRoundRect(outerRect, outerCorner, outerCorner, outerGlassPaint);
         canvas.drawRoundRect(outerRect, outerCorner, outerCorner, outerRimPaint);
-        if (isSteel) {
-            float sr = 3.0f * density;
-            float sOff = 9.0f * density;
-            float[] sx = {outerRect.left + sOff, outerRect.right - sOff, outerRect.left + sOff, outerRect.right - sOff};
-            float[] sy = {outerRect.top + sOff, outerRect.top + sOff, outerRect.bottom - sOff, outerRect.bottom - sOff};
-            for (int s = 0; s < 4; s++) {
-                knobDotPaint.setColor(0xFF47505A);
-                canvas.drawCircle(sx[s], sy[s], sr, knobDotPaint);
-                knobRimPaint.setColor(0xFF8A949E);
-                canvas.drawCircle(sx[s], sy[s], sr, knobRimPaint);
-            }
-        }
 
         // 1. Top Header Strip: ZERO-CLIP badge | SMART AUDIO • 4K PURIFIER | 4K HD badge
         float innerPad = 9f * density;
@@ -701,7 +683,6 @@ public class PurificationSuiteView extends View {
         }
 
         // 5 Foreground Fader Columns (BASS .. TREBLE)
-        boolean isSteel = (themeSkin == UiStyleMode.INDUSTRIAL_STEEL);
         float colW = availW / 5f;
         float segGap = 1.4f * density;
         float segH = Math.max(2.0f * density, (meterH - segGap * (FADER_LED_ROWS - 1)) / FADER_LED_ROWS);
@@ -711,56 +692,32 @@ public class PurificationSuiteView extends View {
             float cx = bay.left + padX + colW * (i + 0.5f);
             faderHitRects[i].set(cx - colW * 0.48f, bay.top + 2f * density, cx + colW * 0.48f, bay.bottom - 2f * density);
 
-            labelSmallPaint.setColor(isSteel ? 0xFFCBD5E1 : 0xFFE2E8F0);
+            labelSmallPaint.setColor(0xFFE2E8F0);
             canvas.drawText(FADER_LABELS[i], cx, topY, labelSmallPaint);
 
             float norm = (faderDb[i] + 12f) / 24f; // 0..1
 
-            if (isSteel) {
-                // Etched horizontal ticks + dark recessed slot + machined brass slider cap
-                ledSegmentPaint.setColor(0x5594A3B8);
-                for (int t = 0; t <= 6; t++) {
-                    float ty = meterTop + (meterH * t / 6f);
-                    canvas.drawRect(cx - 8f * density, ty - 0.5f * density,
-                            cx + 8f * density, ty + 0.5f * density, ledSegmentPaint);
-                }
-                float slotW = 3.8f * density;
-                ledSegmentPaint.setColor(0xFF0A0C0F);
-                tempRect.set(cx - slotW * 0.5f, meterTop, cx + slotW * 0.5f, meterBottom);
+            int litSegments = Math.max(1, Math.round(norm * FADER_LED_ROWS));
+            for (int r = 0; r < FADER_LED_ROWS; r++) {
+                float segBot = meterBottom - r * (segH + segGap);
+                float segTop = segBot - segH;
+                float frac = (float) r / (FADER_LED_ROWS - 1);
+                int segColor = greenToRedColor(frac);
+                boolean lit = r < litSegments;
+                ledSegmentPaint.setColor(lit ? segColor : 0x33334155);
+                tempRect.set(cx - ledColW * 0.5f, segTop, cx + ledColW * 0.5f, segBot);
                 canvas.drawRoundRect(tempRect, 1.2f * density, 1.2f * density, ledSegmentPaint);
-
-                float capY = meterBottom - norm * meterH;
-                float capW = Math.min(16f * density, colW * 0.56f);
-                float capH = 6.8f * density;
-                capBodyPaint.setColor(0xFFD9BC8C);
-                tempRect.set(cx - capW * 0.5f, capY - capH * 0.5f, cx + capW * 0.5f, capY + capH * 0.5f);
-                canvas.drawRoundRect(tempRect, 1.6f * density, 1.6f * density, capBodyPaint);
-                ledSegmentPaint.setColor(0xFF261A0E);
-                canvas.drawRect(cx - capW * 0.45f, capY - 0.6f * density,
-                        cx + capW * 0.45f, capY + 0.6f * density, ledSegmentPaint);
-            } else {
-                int litSegments = Math.max(1, Math.round(norm * FADER_LED_ROWS));
-                for (int r = 0; r < FADER_LED_ROWS; r++) {
-                    float segBot = meterBottom - r * (segH + segGap);
-                    float segTop = segBot - segH;
-                    float frac = (float) r / (FADER_LED_ROWS - 1);
-                    int segColor = greenToRedColor(frac);
-                    boolean lit = r < litSegments;
-                    ledSegmentPaint.setColor(lit ? segColor : 0x33334155);
-                    tempRect.set(cx - ledColW * 0.5f, segTop, cx + ledColW * 0.5f, segBot);
-                    canvas.drawRoundRect(tempRect, 1.2f * density, 1.2f * density, ledSegmentPaint);
-                }
-
-                // Luminous Fader Cap Bar at current position
-                float capY = meterBottom - norm * meterH;
-                capBodyPaint.setColor(0xFFF8FAFC);
-                tempRect.set(cx - ledColW * 0.78f, capY - 1.6f * density, cx + ledColW * 0.78f, capY + 1.6f * density);
-                canvas.drawRoundRect(tempRect, 1.4f * density, 1.4f * density, capBodyPaint);
             }
+
+            // Luminous Fader Cap Bar at current position
+            float capY = meterBottom - norm * meterH;
+            capBodyPaint.setColor(0xFFF8FAFC);
+            tempRect.set(cx - ledColW * 0.78f, capY - 1.6f * density, cx + ledColW * 0.78f, capY + 1.6f * density);
+            canvas.drawRoundRect(tempRect, 1.4f * density, 1.4f * density, capBodyPaint);
 
             // Live dB label underneath
             int valColor = Math.abs(faderDb[i]) > 0.2f
-                    ? (faderDb[i] > 0f ? (isSteel ? 0xFFFDE68A : 0xFF4ADE80) : 0xFF38BDF8)
+                    ? (faderDb[i] > 0f ? 0xFF4ADE80 : 0xFF38BDF8)
                     : 0xFF94A3B8;
             valueTinyPaint.setColor(valColor);
             int tenths = Math.round(faderDb[i] * 10f);

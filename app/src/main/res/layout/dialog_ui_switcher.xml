@@ -202,9 +202,9 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Industrial Steel -->
+        <!-- 04 • Amber Ember Console -->
         <LinearLayout
-            android:id="@+id/ui_card_industrial_steel"
+            android:id="@+id/ui_card_amber_ember"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -217,7 +217,7 @@
             android:padding="13dp">
 
             <View
-                android:id="@+id/ui_swatch_industrial_steel"
+                android:id="@+id/ui_swatch_amber_ember"
                 android:layout_width="42dp"
                 android:layout_height="42dp" />
 
@@ -231,7 +231,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/ui_style_industrial_steel"
+                    android:text="@string/ui_style_amber_ember"
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
@@ -240,13 +240,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="@string/ui_style_industrial_steel_desc"
+                    android:text="@string/ui_style_amber_ember_desc"
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageView
-                android:id="@+id/ui_check_industrial_steel"
+                android:id="@+id/ui_check_amber_ember"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:contentDescription="@null"
@@ -254,9 +254,9 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Red Hell Volcanic -->
+        <!-- 05 • Magenta Big-Knob Deck -->
         <LinearLayout
-            android:id="@+id/ui_card_red_hell"
+            android:id="@+id/ui_card_magenta_big_knob"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -269,7 +269,7 @@
             android:padding="13dp">
 
             <View
-                android:id="@+id/ui_swatch_red_hell"
+                android:id="@+id/ui_swatch_magenta_big_knob"
                 android:layout_width="42dp"
                 android:layout_height="42dp" />
 
@@ -283,7 +283,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/ui_style_red_hell"
+                    android:text="@string/ui_style_magenta_big_knob"
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
@@ -292,13 +292,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="@string/ui_style_red_hell_desc"
+                    android:text="@string/ui_style_magenta_big_knob_desc"
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageView
-                android:id="@+id/ui_check_red_hell"
+                android:id="@+id/ui_check_magenta_big_knob"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:contentDescription="@null"
@@ -306,9 +306,9 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Cyberpunk Dual Neon -->
+        <!-- 06 • Magma Tube Rack -->
         <LinearLayout
-            android:id="@+id/ui_card_cyberpunk"
+            android:id="@+id/ui_card_magma_tube_rack"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -321,7 +321,7 @@
             android:padding="13dp">
 
             <View
-                android:id="@+id/ui_swatch_cyberpunk"
+                android:id="@+id/ui_swatch_magma_tube_rack"
                 android:layout_width="42dp"
                 android:layout_height="42dp" />
 
@@ -335,7 +335,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/ui_style_cyberpunk_neon"
+                    android:text="@string/ui_style_magma_tube_rack"
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
@@ -344,117 +344,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="@string/ui_style_cyberpunk_neon_desc"
+                    android:text="@string/ui_style_magma_tube_rack_desc"
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageView
-                android:id="@+id/ui_check_cyberpunk"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_check_circle"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <!-- Studio Master Pro -->
-        <LinearLayout
-            android:id="@+id/ui_card_studio_master"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_ui_card_normal"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:padding="13dp">
-
-            <View
-                android:id="@+id/ui_swatch_studio_master"
-                android:layout_width="42dp"
-                android:layout_height="42dp" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/ui_style_studio_master"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/ui_style_studio_master_desc"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:id="@+id/ui_check_studio_master"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_check_circle"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <!-- 24K Luxury Gold -->
-        <LinearLayout
-            android:id="@+id/ui_card_luxury_gold"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_ui_card_normal"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:padding="13dp">
-
-            <View
-                android:id="@+id/ui_swatch_luxury_gold"
-                android:layout_width="42dp"
-                android:layout_height="42dp" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/ui_style_luxury_gold"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/ui_style_luxury_gold_desc"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:id="@+id/ui_check_luxury_gold"
+                android:id="@+id/ui_check_magma_tube_rack"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:contentDescription="@null"
@@ -524,57 +420,7 @@
             android:textSize="12.5sp"
             android:textStyle="bold" />
 
-        <!-- 2. 07 Floating Mini Music Player -->
-        <LinearLayout
-            android:id="@+id/ui_card_floating"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_ui_card_normal"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:minHeight="64dp"
-            android:orientation="horizontal"
-            android:padding="13dp">
 
-            <View
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:background="@drawable/bg_floating_play_btn" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/ui_style_floating_mini"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/ui_style_floating_mini_desc"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:id="@+id/ui_check_floating"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_check_circle"
-                android:visibility="gone" />
-        </LinearLayout>
 
         <!-- 3. 03 Retro Vinyl Music Player -->
         <LinearLayout
@@ -699,30 +545,8 @@
             android:padding="12dp">
 
             <LinearLayout
-                android:id="@+id/row_toggle_floating_mini"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/ui_ctrl_floating_collapsed"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switch_floating_collapsed"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 

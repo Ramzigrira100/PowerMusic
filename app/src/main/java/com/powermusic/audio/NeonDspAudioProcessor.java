@@ -2480,7 +2480,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                 Math.max(0f, (activeCompRatio - 1.0f) * 0.6f)
                         + (activeCompThreshDb < -18f ? 1.0f : 0f));
         activePreCompDb = Math.max(0f, Math.min(34f, predictedPeakDb - dynamicsAllowanceDb));
-        activeMakeupDb = Math.min(5.5f, activePreCompDb * 0.32f);
+        // Restore most of the pre-compensation after dynamics; the look-ahead
+        // limiter is the peak safety. Restoring only 32% (cap 5.5 dB) made
+        // maximum-power settings quieter than bypass (net -11..-28 dB).
+        activeMakeupDb = Math.min(14.0f, activePreCompDb * 0.75f);
         activeMakeupGain = (float) Math.pow(10.0, activeMakeupDb / 20.0);
         preStageHeadroomGain *= (float) Math.pow(10.0, -activePreCompDb / 20.0);
 
@@ -3340,11 +3343,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                         float targetGain = (0.21f * ceilingScale * (float) Math.pow(10.0, manualGainDensityDb * 0.5 / 20.0)) / Math.max(0.085f, autoGainRms);
                         float baseFloor = totalBassBoostDb > 6.0f ? 0.62f : (bassCompensationDb > 0.2f ? 0.76f : 0.70f);
                         float minFloor = Math.min(baseFloor, Math.max(0.18f, activeLimiterCeilingLinear * 0.90f));
-                        float postFactor = preAmpGain * padMakeupGain * activeMakeupGain
-                                * makeupAdaptGain * manualServoGain
-                                * Math.max(postChannelLinearGainL, postChannelLinearGainR);
-                        float maxCeilGain = Math.min(1.80f, Math.max(0.32f, activeLimiterCeilingLinear * 1.80f))
-                                / Math.max(1.0f, postFactor);
+                        // Do NOT divide the cap by postFactor: makeup/manual gain
+                        // then cancelled auto-gain 1:1 and max power never rose.
+                        // The limiter ceiling bounds peaks; RMS target is 0.21.
+                        float maxCeilGain = Math.min(1.80f, Math.max(0.32f, activeLimiterCeilingLinear * 1.80f));
                         targetAutoGainMultiplier = Math.max(minFloor, Math.min(maxCeilGain, targetGain));
                     }
                     autoGainMultiplier += (targetAutoGainMultiplier - autoGainMultiplier) * 0.0005f;
@@ -3712,9 +3714,9 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             float dtSec = frames / (float) Math.max(8000, configuredSampleRate);
             if (maxLimiterGrDb > 3.0f) {
                 float rate = Math.min(3.0f, (maxLimiterGrDb - 3.0f) * 1.2f);
-                makeupAdaptDb = Math.max(-10.0f, makeupAdaptDb - rate * dtSec);
+                makeupAdaptDb = Math.max(-6.0f, makeupAdaptDb - rate * dtSec);
             } else if (maxLimiterGrDb < 1.0f && makeupAdaptDb < 0f) {
-                makeupAdaptDb = Math.min(0f, makeupAdaptDb + 0.35f * dtSec);
+                makeupAdaptDb = Math.min(0f, makeupAdaptDb + 1.0f * dtSec);
             }
             makeupAdaptGain = (float) Math.pow(10.0, makeupAdaptDb / 20.0);
             // Manual-Gain servo: release held-back gain ~1dB/s while the limiter is
@@ -3756,7 +3758,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             float subDrive = subRms * 0.55f + subBassPeak * 0.45f;
             liveSubBassRmsLinear = subDrive;
             liveSubBassPeakDb = subDrive > 0.0004f
-                    ? Math.max(-48.0f, Math.min(5.0f, 20.0f * fastLog10(subDrive) + 10.5f))
+                    ? Math.max(-48.0f, Math.min(12.0f, 20.0f * fastLog10(subDrive) + 18.0f))
                     : -48.0f;
             liveAutoGainRms = autoGainRms;
             liveSpectralNotchCutDb = activeSpectralNotchGuard

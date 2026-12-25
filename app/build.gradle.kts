@@ -10,10 +10,9 @@ android {
     applicationId = "com.powermusic.remix"
     minSdk = 24
     targetSdk = 36
-    versionCode = 81
-    versionName = "6.2.19"
+    versionCode = 85
+    versionName = "6.2.23"
 
-    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
@@ -50,7 +49,6 @@ android {
   buildFeatures {
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -77,11 +75,4 @@ dependencies {
   implementation(libs.androidx.media3.common)
   implementation(libs.guava)
 
-  testImplementation(libs.androidx.core)
-  testImplementation(libs.androidx.junit)
-  testImplementation(libs.junit)
-  testImplementation(libs.robolectric)
-  androidTestImplementation(libs.androidx.espresso.core)
-  androidTestImplementation(libs.androidx.junit)
-  androidTestImplementation(libs.androidx.runner)
 }

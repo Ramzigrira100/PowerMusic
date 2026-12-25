@@ -58,9 +58,15 @@ public final class NeonReelExporter {
             @NonNull ExecutorService executor,
             @Nullable ExportCallback callback) {
         final Context appCtx = context.getApplicationContext();
-        final Bitmap safeArtCopy = (albumArt != null && !albumArt.isRecycled())
-                ? albumArt.copy(Bitmap.Config.ARGB_8888, false)
-                : null;
+        Bitmap artCopy = null;
+        if (albumArt != null && !albumArt.isRecycled()) {
+            try {
+                artCopy = albumArt.copy(Bitmap.Config.ARGB_8888, false);
+            } catch (OutOfMemoryError oom) {
+                artCopy = null; // render with placeholder instead of crashing
+            }
+        }
+        final Bitmap safeArtCopy = artCopy;
         final float[] spectrumCopy = spectrum != null ? spectrum.clone() : null;
         final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -111,11 +117,12 @@ public final class NeonReelExporter {
         if (!outDir.exists() && !outDir.mkdirs()) {
             return null;
         }
-        File outFile = new File(outDir, "powermusic_reel.mp4");
-        if (outFile.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            outFile.delete();
-        }
+        // Unique name per export so a new reel never overwrites/deletes a
+        // file a previous share target may still be reading; prune only
+        // stale reels (older than 1 h) to bound cache growth.
+        pruneStaleFiles(outDir, ".mp4");
+        File outFile = new File(outDir,
+                "powermusic_reel_" + System.currentTimeMillis() + ".mp4");
 
         MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, REEL_WIDTH, REEL_HEIGHT);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -127,6 +134,7 @@ public final class NeonReelExporter {
         MediaMuxer muxer = null;
         Surface inputSurface = null;
         boolean muxerStarted = false;
+        boolean[] eosReached = {false};
 
         try {
             codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
@@ -158,14 +166,14 @@ public final class NeonReelExporter {
                 } finally {
                     inputSurface.unlockCanvasAndPost(canvas);
                 }
-                muxerStarted = drainEncoder(codec, muxer, bufferInfo, false, new int[]{videoTrackIndex}, muxerStarted);
+                muxerStarted = drainEncoder(codec, muxer, bufferInfo, false, new int[]{videoTrackIndex}, muxerStarted, eosReached);
                 if (videoTrackIndex < 0 && muxerStarted) {
                     videoTrackIndex = 0;
                 }
             }
 
             codec.signalEndOfInputStream();
-            drainEncoder(codec, muxer, bufferInfo, true, new int[]{videoTrackIndex}, muxerStarted);
+            muxerStarted = drainEncoder(codec, muxer, bufferInfo, true, new int[]{videoTrackIndex}, muxerStarted, eosReached);
         } finally {
             if (codec != null) {
                 try { codec.stop(); } catch (Throwable ignored) {}
@@ -182,6 +190,13 @@ public final class NeonReelExporter {
             }
         }
 
+        if (!eosReached[0]) {
+            // Encoder never delivered EOS (deadline hit): the MP4 is
+            // incomplete, so do not hand it to the share sheet.
+            //noinspection ResultOfMethodCallIgnored
+            outFile.delete();
+            return null;
+        }
         if (!outFile.exists() || outFile.length() <= 0L) {
             return null;
         }
@@ -194,9 +209,14 @@ public final class NeonReelExporter {
             MediaCodec.BufferInfo bufferInfo,
             boolean endOfStream,
             int[] trackIdxRef,
-            boolean muxerStarted) {
+            boolean muxerStarted,
+            boolean[] eosReached) {
         final int timeoutUs = endOfStream ? 10_000 : 2_000;
+        // Hard deadline: a wedged encoder must not spin this loop (and
+        // pin the export executor) forever waiting for EOS.
+        final long deadlineMs = System.currentTimeMillis() + (endOfStream ? 5_000L : 2_000L);
         while (true) {
+            if (System.currentTimeMillis() >= deadlineMs) break;
             int outIndex = codec.dequeueOutputBuffer(bufferInfo, timeoutUs);
             if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
                 if (!endOfStream) break;
@@ -221,6 +241,7 @@ public final class NeonReelExporter {
                 }
                 codec.releaseOutputBuffer(outIndex, false);
                 if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    eosReached[0] = true;
                     break;
                 }
             }
@@ -405,6 +426,21 @@ public final class NeonReelExporter {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static void pruneStaleFiles(File dir, String suffix) {
+        try {
+            long staleBeforeMs = System.currentTimeMillis() - 3_600_000L;
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                if (f.isFile() && f.getName().endsWith(suffix)
+                        && f.lastModified() < staleBeforeMs) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static String ellipsize(@Nullable String s, int max) {

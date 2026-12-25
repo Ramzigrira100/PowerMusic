@@ -17,7 +17,6 @@ public final class UiStyleSwitcherSheet {
     public interface OnStudioActionListener {
         void onPreviewStyle(UiStyleMode mode);
         void onAssignStyle(UiStyleMode mode);
-        void onToggleFloatingCollapsed(boolean collapsed);
         void onToggleShowEqDeck(boolean showEq);
         void onOpenAudioFxStudio();
     }
@@ -27,7 +26,6 @@ public final class UiStyleSwitcherSheet {
     public static void show(
             Activity activity,
             UiStyleMode initialAssignedMode,
-            boolean floatingCollapsed,
             boolean showEqDeck,
             OnStudioActionListener listener) {
         BottomSheetDialog dialog = new BottomSheetDialog(activity, R.style.NeonBottomSheetTheme);
@@ -38,42 +36,32 @@ public final class UiStyleSwitcherSheet {
 
         View cardNeonWaveV2 = view.findViewById(R.id.ui_card_neon_wave_v2);
         View cardPower3d = view.findViewById(R.id.ui_card_power_3d);
-        View cardSteel = view.findViewById(R.id.ui_card_industrial_steel);
-        View cardRedHell = view.findViewById(R.id.ui_card_red_hell);
-        View cardCyber = view.findViewById(R.id.ui_card_cyberpunk);
-        View cardMaster = view.findViewById(R.id.ui_card_studio_master);
-        View cardGold = view.findViewById(R.id.ui_card_luxury_gold);
-        View cardMinimal = view.findViewById(R.id.ui_card_dark_minimal);
         View cardNeon = view.findViewById(R.id.ui_card_neon);
-        View cardFloating = view.findViewById(R.id.ui_card_floating);
+        View cardAmber = view.findViewById(R.id.ui_card_amber_ember);
+        View cardMagenta = view.findViewById(R.id.ui_card_magenta_big_knob);
+        View cardMagma = view.findViewById(R.id.ui_card_magma_tube_rack);
+        View cardMinimal = view.findViewById(R.id.ui_card_dark_minimal);
         View cardRetro = view.findViewById(R.id.ui_card_retro);
         View cardLiquid = view.findViewById(R.id.ui_card_liquid);
 
         applySwatch(view.findViewById(R.id.ui_swatch_neon_wave_v2), density, 0xFF35E0FF, 0xFFFF4FD8, 0xFF05060B);
         applySwatch(view.findViewById(R.id.ui_swatch_power_3d), density, 0xFF22D3EE, 0xFFEC4899, 0xFF0F1629);
         applySwatch(view.findViewById(R.id.ui_swatch_neon), density, 0xFF22D3EE, 0xFFF43F9E, 0xFF171E38);
-        applySwatch(view.findViewById(R.id.ui_swatch_industrial_steel), density, 0xFFF59E0B, 0xFFD97706, 0xFF262B31);
-        applySwatch(view.findViewById(R.id.ui_swatch_red_hell), density, 0xFFEF4444, 0xFFF97316, 0xFF160405);
-        applySwatch(view.findViewById(R.id.ui_swatch_cyberpunk), density, 0xFF00F0FF, 0xFFFF2EF5, 0xFF0A0618);
-        applySwatch(view.findViewById(R.id.ui_swatch_studio_master), density, 0xFFD4AF37, 0xFF94A3B8, 0xFF1A1E24);
-        applySwatch(view.findViewById(R.id.ui_swatch_luxury_gold), density, 0xFFF5D061, 0xFFB48811, 0xFF090703);
+        applySwatch(view.findViewById(R.id.ui_swatch_amber_ember), density, 0xFFFF6A1A, 0xFFFFB02E, 0xFF111317);
+        applySwatch(view.findViewById(R.id.ui_swatch_magenta_big_knob), density, 0xFFE62EE6, 0xFFFF66F4, 0xFF212024);
+        applySwatch(view.findViewById(R.id.ui_swatch_magma_tube_rack), density, 0xFFFFB347, 0xFFD92B2B, 0xFF151921);
         applySwatch(view.findViewById(R.id.ui_swatch_dark_minimal), density, 0xFFF8FAFC, 0xFF64748B, 0xFF000000);
 
         ImageView checkNeonWaveV2 = view.findViewById(R.id.ui_check_neon_wave_v2);
         ImageView checkPower3d = view.findViewById(R.id.ui_check_power_3d);
-        ImageView checkSteel = view.findViewById(R.id.ui_check_industrial_steel);
-        ImageView checkRedHell = view.findViewById(R.id.ui_check_red_hell);
-        ImageView checkCyber = view.findViewById(R.id.ui_check_cyberpunk);
-        ImageView checkMaster = view.findViewById(R.id.ui_check_studio_master);
-        ImageView checkGold = view.findViewById(R.id.ui_check_luxury_gold);
-        ImageView checkMinimal = view.findViewById(R.id.ui_check_dark_minimal);
         ImageView checkNeon = view.findViewById(R.id.ui_check_neon);
-        ImageView checkFloating = view.findViewById(R.id.ui_check_floating);
+        ImageView checkAmber = view.findViewById(R.id.ui_check_amber_ember);
+        ImageView checkMagenta = view.findViewById(R.id.ui_check_magenta_big_knob);
+        ImageView checkMagma = view.findViewById(R.id.ui_check_magma_tube_rack);
+        ImageView checkMinimal = view.findViewById(R.id.ui_check_dark_minimal);
         ImageView checkRetro = view.findViewById(R.id.ui_check_retro);
         ImageView checkLiquid = view.findViewById(R.id.ui_check_liquid);
 
-        View rowFloatingToggle = view.findViewById(R.id.row_toggle_floating_mini);
-        MaterialSwitch switchFloatingCollapsed = view.findViewById(R.id.switch_floating_collapsed);
         MaterialSwitch switchShowEqDeck = view.findViewById(R.id.switch_show_eq_deck);
         MaterialButton btnAudioFx = view.findViewById(R.id.btn_open_audio_studio);
         MaterialButton btnAssign = view.findViewById(R.id.btn_assign_ui_style);
@@ -82,24 +70,23 @@ public final class UiStyleSwitcherSheet {
         final boolean[] committed = {false};
 
         View[] cards = {
-                cardNeonWaveV2, cardPower3d, cardNeon, cardSteel, cardRedHell, cardCyber, cardMaster, cardGold, cardMinimal,
-                cardFloating, cardRetro, cardLiquid
+                cardNeonWaveV2, cardPower3d, cardNeon,
+                cardAmber, cardMagenta, cardMagma,
+                cardMinimal, cardRetro, cardLiquid
         };
         ImageView[] checks = {
-                checkNeonWaveV2, checkPower3d, checkNeon, checkSteel, checkRedHell, checkCyber, checkMaster, checkGold, checkMinimal,
-                checkFloating, checkRetro, checkLiquid
+                checkNeonWaveV2, checkPower3d, checkNeon,
+                checkAmber, checkMagenta, checkMagma,
+                checkMinimal, checkRetro, checkLiquid
         };
         UiStyleMode[] modes = {
                 UiStyleMode.NEON_WAVE_V2,
                 UiStyleMode.POWER_3D,
                 UiStyleMode.NEON_COSMIC,
-                UiStyleMode.INDUSTRIAL_STEEL,
-                UiStyleMode.RED_HELL,
-                UiStyleMode.CYBERPUNK_NEON,
-                UiStyleMode.STUDIO_MASTER,
-                UiStyleMode.LUXURY_GOLD,
+                UiStyleMode.AMBER_EMBER,
+                UiStyleMode.MAGENTA_BIG_KNOB,
+                UiStyleMode.MAGMA_TUBE_RACK,
                 UiStyleMode.DARK_MINIMAL,
-                UiStyleMode.FLOATING_MINI,
                 UiStyleMode.RETRO_VINYL,
                 UiStyleMode.LIQUID_GLASS
         };
@@ -116,9 +103,6 @@ public final class UiStyleSwitcherSheet {
                     checks[i].setVisibility(active ? View.VISIBLE : View.GONE);
                 }
             }
-            if (rowFloatingToggle != null) {
-                rowFloatingToggle.setVisibility(sel == UiStyleMode.FLOATING_MINI ? View.VISIBLE : View.GONE);
-            }
         };
 
         renderSelection.run();
@@ -132,12 +116,6 @@ public final class UiStyleSwitcherSheet {
                     listener.onPreviewStyle(mode);
                 });
             }
-        }
-
-        if (switchFloatingCollapsed != null) {
-            switchFloatingCollapsed.setChecked(floatingCollapsed);
-            switchFloatingCollapsed.setOnCheckedChangeListener((b, isChecked) ->
-                    listener.onToggleFloatingCollapsed(isChecked));
         }
 
         if (switchShowEqDeck != null) {

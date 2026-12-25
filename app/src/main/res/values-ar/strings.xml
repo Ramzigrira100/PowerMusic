@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">PowerMusic Remix</string>
     <string name="cd_ui_style_button">تغيير وتعيين واجهة التطبيق</string>
-    <string name="cd_toggle_floating_mini">تصغير أو توسيع المشغل العائم</string>
     <string name="btn_ui_style_label">الواجهة</string>
     <string name="ui_studio_title">استوديو الواجهات 4K</string>
     <string name="ui_section_4k_pro_skins">واجهات 4K الاحترافية الجديدة</string>
@@ -13,35 +12,25 @@
     <string name="ui_style_neon_cosmic">01 • نيون ويف 3D ستوديو</string>
     <string name="ui_style_neon_cosmic_short">نيون 3D</string>
     <string name="ui_style_neon_cosmic_desc">واجهة نيون ثلاثية الأبعاد ببطاقات مجسمة ومحلل طيف 3D وعدادات VU مزدوجة.</string>
-    <string name="ui_style_floating_mini">07 • المشغل العائم المصغر</string>
-    <string name="ui_style_floating_mini_short">عائم</string>
-    <string name="ui_style_floating_mini_desc">واجهة زجاجية مضيئة مع شريط عائم مصغر قابل للطي والتوسيع.</string>
     <string name="ui_style_retro_vinyl">03 • أسطوانة الفينيل الكلاسيكية</string>
     <string name="ui_style_retro_vinyl_short">فينيل</string>
     <string name="ui_style_retro_vinyl_desc">قرص دوار بذراع تشغيل ومؤشر VU ومفاتيح دوارة للصوت والبيس.</string>
     <string name="ui_style_liquid_glass">02 • الزجاج السائل المضيء</string>
     <string name="ui_style_liquid_glass_short">زجاج</string>
     <string name="ui_style_liquid_glass_desc">بطاقات زجاجية شفافة متقزحة مع استعراض أغلفة الألبومات.</string>
-    <string name="ui_style_industrial_steel">04 • الاستوديو المعدني Industrial Steel</string>
-    <string name="ui_style_industrial_steel_short">ستيل</string>
-    <string name="ui_style_industrial_steel_desc">هيكل فولاذي مصقول بحواف خشب الجوز وموجات كهرمانية وعدادات VU دافئة.</string>
-    <string name="ui_style_red_hell">05 • الجحيم الأحمر Red Hell</string>
-    <string name="ui_style_red_hell_short">جحيم</string>
-    <string name="ui_style_red_hell_desc">زجاج بركاني متصدع وألسنة لهب نارية وموجات قرمزية متوهجة.</string>
-    <string name="ui_style_cyberpunk_neon">06 • سايبربانك نيون Cyberpunk</string>
-    <string name="ui_style_cyberpunk_neon_short">سايبر</string>
-    <string name="ui_style_cyberpunk_neon_desc">إطار مزدوج سماوي وماجنتا مع إبر برق رقمية وطيف ألوان حي.</string>
-    <string name="ui_style_studio_master">08 • ستوديو ماستر Studio Master</string>
-    <string name="ui_style_studio_master_short">ماستر</string>
-    <string name="ui_style_studio_master_desc">ألمنيوم داكن مطفي بحواف ذهبية ناعمة ومحلل طيف احترافي.</string>
-    <string name="ui_style_luxury_gold">09 • الذهب الفاخر Luxury Gold</string>
-    <string name="ui_style_luxury_gold_short">ذهبي</string>
-    <string name="ui_style_luxury_gold_desc">أسود مخملي مطعم بذهب 24 قيراط مع إبر ذهبية وطيف خطوط دقيق.</string>
+    <string name="ui_style_amber_ember">04 • كونسول العنبر المتوهج Amber Ember</string>
+    <string name="ui_style_amber_ember_short">عنبر</string>
+    <string name="ui_style_amber_ember_desc">هيكل داكن مطفي مع قرص برتقالي مضيء وشاشات OLED ومنحنى طيف وفيودرات عمودية.</string>
+    <string name="ui_style_magenta_big_knob">05 • لوحة الماجنتا Big-Knob</string>
+    <string name="ui_style_magenta_big_knob_short">ماجنتا</string>
+    <string name="ui_style_magenta_big_knob_desc">واجهة كاربون منسوجة بمقبض رقمي عملاق وعداد VU مضيء وأزرار تحكم ومفاتيح قلاب.</string>
+    <string name="ui_style_magma_tube_rack">06 • راك الصمامات Magma Tube</string>
+    <string name="ui_style_magma_tube_rack_short">ماجما</string>
+    <string name="ui_style_magma_tube_rack_desc">واجهة فولاذ مصقول مع عداد VU دافئ بالإضاءة الكهرمانية ومقبضي Beauty و Beast.</string>
     <string name="ui_style_dark_minimal">10 • الأسود النقي OLED Minimal</string>
     <string name="ui_style_dark_minimal_short">أوليد</string>
     <string name="ui_style_dark_minimal_desc">أسود OLED حقيقي بخطوط فضية 1px فائقة الدقة وأقل استهلاك للبطارية.</string>
     <string name="ui_controls_section">أزرار التحكم بالواجهة</string>
-    <string name="ui_ctrl_floating_collapsed">تفعيل الشريط العائم المصغر</string>
     <string name="ui_ctrl_show_eq_deck">إظهار المعادل الصوتي والإعدادات المسبقة</string>
     <string name="ui_btn_audio_fx">مؤثرات الصوت</string>
     <string name="ui_btn_assign_interface">تعيين الواجهة</string>
@@ -162,7 +151,7 @@
     <string name="hud_scratch_scrub">تحريك الفينيل باللمس</string>
 
     <!-- واجهة NeonWave V2 السيبرانية -->
-    <string name="ui_studio_subtitle">اختر من بين 12 واجهة 4K فائقة الدقة وعيّن واجهة الجهاز النشطة.</string>
+    <string name="ui_studio_subtitle">اختر من بين 9 واجهات 4K فائقة الدقة وعيّن واجهة الجهاز النشطة.</string>
     <string name="ui_style_neon_wave_v2">00 • واجهة NeonWave V2 السيبرانية</string>
     <string name="ui_style_neon_wave_v2_short">سايبر V2</string>
     <string name="ui_style_neon_wave_v2_desc">لوحة زجاجية داكنة #05060B مع عدادات VU مزدوجة ومحلل طيف وDSP ومعادل ألوان HSV.</string>

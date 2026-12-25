@@ -125,6 +125,10 @@ class ProAnalysisInlineSectionView @JvmOverloads constructor(
 
     private var viewModel: ProAnalysisViewModel? = null
     private var collectJob: Job? = null
+    // True only between our single setUiVisible(true) and its matching
+    // setUiVisible(false): the ViewModel counts clients, so repeated
+    // attach/visibility callbacks must not increment it again (leak).
+    private var collecting = false
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val subtitleTv: TextView
@@ -274,6 +278,9 @@ class ProAnalysisInlineSectionView @JvmOverloads constructor(
         onOpenFullScreen: () -> Unit,
         onOpenNeuroBassLab: (() -> Unit)? = null
     ) {
+        // Rebinding to a different ViewModel must release the old one's
+        // collector count first, or it stays incremented forever.
+        if (this.viewModel != null && this.viewModel !== viewModel) stopCollecting()
         this.viewModel = viewModel
         this.onOpenFullScreenListener = onOpenFullScreen
         this.onOpenNeuroBassLabListener = onOpenNeuroBassLab
@@ -287,9 +294,7 @@ class ProAnalysisInlineSectionView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        collectJob?.cancel()
-        collectJob = null
-        viewModel?.setUiVisible(false)
+        stopCollecting()
         super.onDetachedFromWindow()
     }
 
@@ -298,9 +303,7 @@ class ProAnalysisInlineSectionView @JvmOverloads constructor(
         if (visibility == VISIBLE) {
             startCollectingIfAttached()
         } else {
-            collectJob?.cancel()
-            collectJob = null
-            viewModel?.setUiVisible(false)
+            stopCollecting()
         }
     }
 
@@ -308,11 +311,23 @@ class ProAnalysisInlineSectionView @JvmOverloads constructor(
         val vm = viewModel ?: return
         if (!isAttachedToWindow || visibility != VISIBLE) return
         if (collectJob?.isActive == true) return
-        vm.setUiVisible(true)
+        if (!collecting) {
+            collecting = true
+            vm.setUiVisible(true)
+        }
         collectJob = uiScope.launch {
             vm.uiState.collect { state ->
                 render(state)
             }
+        }
+    }
+
+    private fun stopCollecting() {
+        collectJob?.cancel()
+        collectJob = null
+        if (collecting) {
+            collecting = false
+            viewModel?.setUiVisible(false)
         }
     }
 
@@ -412,6 +427,10 @@ class ProAnalysisDashboardView(
 ) : LinearLayout(context) {
 
     private var collectJob: Job? = null
+    // Guards the counted setUiVisible(true/false) pair: attach, visibility
+    // and window-visibility callbacks can all fire for one showing, and
+    // only the actual transition may touch the ViewModel's client count.
+    private var collecting = false
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var activeFilter = AnalysisFilterTab.ALL
@@ -664,7 +683,10 @@ class ProAnalysisDashboardView(
 
     private fun startCollecting() {
         if (!isAttachedToWindow || visibility != VISIBLE || windowVisibility != VISIBLE) return
-        viewModel.setUiVisible(true)
+        if (!collecting) {
+            collecting = true
+            viewModel.setUiVisible(true)
+        }
         if (collectJob?.isActive != true) {
             collectJob = uiScope.launch {
                 viewModel.uiState.collect { state ->
@@ -677,7 +699,10 @@ class ProAnalysisDashboardView(
     private fun stopCollecting() {
         collectJob?.cancel()
         collectJob = null
-        viewModel.setUiVisible(false)
+        if (collecting) {
+            collecting = false
+            viewModel.setUiVisible(false)
+        }
     }
 
     private fun render(state: ProAnalysisUiState) {
