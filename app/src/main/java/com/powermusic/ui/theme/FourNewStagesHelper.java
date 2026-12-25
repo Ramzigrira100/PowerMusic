@@ -19,6 +19,7 @@ import com.powermusic.ui.views.DatamindParticleRingView;
 import com.powermusic.ui.views.PulsarStereoCirclesView;
 import com.powermusic.ui.views.StanicConcentricRingView;
 import com.powermusic.ui.views.StanicWaveformBarView;
+import com.powermusic.ui.views.StudioLights;
 import com.powermusic.ui.views.StudioRingKnobView;
 import com.powermusic.ui.views.VerticalHardwareFaderView;
 import com.powermusic.util.TimeFormatter;
@@ -634,6 +635,15 @@ final class FourNewStagesHelper {
             if (pulsarValWidth != null) pulsarValWidth.setText(w + "%");
             if (pulsarStereo != null) pulsarStereo.updateStereo(w, fx.getLatestPhaseCorrelation());
         }
+        // Knob pilot lamps follow the real DSP state, never decoration.
+        if (pKnobSens != null) pKnobSens.setLampActive(fx.getLoudnessPercent() > 0);
+        if (pKnobDrive != null) pKnobDrive.setLampActive(fx.isTubeEnabled());
+        if (pKnobComp != null) pKnobComp.setLampActive(fx.getCompressorRatio() > 1.01f);
+        if (pKnobCeil != null) pKnobCeil.setLampActive(true);
+        if (pKnobBass != null) pKnobBass.setLampActive(fx.isEqEnabled());
+        if (pKnobFocus != null) pKnobFocus.setLampActive(fx.isEqEnabled());
+        if (pKnobWidth != null) pKnobWidth.setLampActive(fx.getStereoWidthPercent() != 100);
+
         stylePulsarPill(pulsarBtnEq, fx.isEqEnabled(), fx.isEqEnabled() ? "EQ ON" : "EQ OFF");
         stylePulsarPill(pulsarBtnTube, fx.isTubeEnabled(), fx.isTubeEnabled() ? "TUBE ON" : "TUBE");
         stylePulsarPill(pulsarBtnAntiMask, fx.isAntiMaskingEnabled(), "DE-MASK");
@@ -643,8 +653,8 @@ final class FourNewStagesHelper {
     private void stylePulsarPill(@Nullable TextView v, boolean on, String label) {
         if (v == null) return;
         v.setText(label);
-        v.setBackgroundResource(on ? R.drawable.bg_pulsar_pill_on : R.drawable.bg_pulsar_pill_off);
-        v.setTextColor(on ? 0xFFF5C451 : 0xFF94A3B8);
+        // Transparent smoked glass; ON = strong gold lamp, OFF = dark.
+        StudioLights.applyLitButton(v, on, 0xFFF5C451, 10f, 0xFF1A1206);
     }
 
     private void syncAla() {
@@ -677,8 +687,10 @@ final class FourNewStagesHelper {
     private void styleAlaBtn(@Nullable TextView v, boolean on, boolean amber, String label) {
         if (v == null) return;
         v.setText(label);
-        v.setBackgroundResource(on ? (amber ? R.drawable.bg_ala_btn_amber : R.drawable.bg_ala_btn_on) : R.drawable.bg_ala_btn_off);
-        v.setTextColor(on ? 0xFFF8FAFC : 0xFF94A3B8);
+        // Transparent smoked glass; ON = strong lamp in the button accent
+        // (cyan, amber for TUBE), OFF = extinguished.
+        StudioLights.applyLitButton(v, on, amber ? 0xFFFFB02E : 0xFF38BDF8,
+                8f, 0xFFF8FAFC);
     }
 
     private void syncDatamind() {
@@ -688,6 +700,12 @@ final class FourNewStagesHelper {
         if (dmKnobTreble != null && !dmKnobTreble.isDragging()) dmKnobTreble.setValue(fx.getTrebleClarityDb() / AudioFxEngine.TREBLE_CLARITY_MAX_DB);
         if (dmKnobWidth != null && !dmKnobWidth.isDragging()) dmKnobWidth.setValue(fx.getStereoWidthPercent() / 200f);
         if (dmKnobDrive != null && !dmKnobDrive.isDragging()) dmKnobDrive.setValue(fx.getTubeDrivePercent() / 100f);
+        // Knob pilot lamps follow the real DSP state, never decoration.
+        if (dmKnobBass != null) dmKnobBass.setLampActive(fx.isEqEnabled());
+        if (dmKnobLoud != null) dmKnobLoud.setLampActive(fx.getLoudnessPercent() > 0);
+        if (dmKnobTreble != null) dmKnobTreble.setLampActive(fx.isEqEnabled());
+        if (dmKnobWidth != null) dmKnobWidth.setLampActive(fx.getStereoWidthPercent() != 100);
+        if (dmKnobDrive != null) dmKnobDrive.setLampActive(fx.isTubeEnabled());
         syncDatamindTubeButton();
     }
 
@@ -695,7 +713,7 @@ final class FourNewStagesHelper {
         if (dmBtnTube == null || fx == null) return;
         boolean on = fx.isTubeEnabled();
         dmBtnTube.setText(on ? "TUBE ON" : "TUBE OFF");
-        dmBtnTube.setTextColor(on ? 0xFFE879F9 : 0xFF94A3B8);
+        StudioLights.applyLitButton(dmBtnTube, on, 0xFFE879F9, 10f, 0xFFF8FAFC);
     }
 
     private void syncStanic() {
@@ -707,31 +725,28 @@ final class FourNewStagesHelper {
             int pct = Math.max(0, Math.min(100, Math.round(
                     ((g - AudioFxEngine.MIN_GAIN_DB) / (AudioFxEngine.MAX_GAIN_DB - AudioFxEngine.MIN_GAIN_DB)) * 100f)));
             if (stanicFaders[i] != null && !stanicFaders[i].isDragging()) stanicFaders[i].setPercent(pct);
+            if (stanicFaders[i] != null) stanicFaders[i].setLampActive(fx.isEqEnabled());
             if (stanicDbs[i] != null) stanicDbs[i].setText(String.format(Locale.US, "%+.0f", g));
         }
         if (stanicBtnEq != null) {
             boolean on = fx.isEqEnabled();
             stanicBtnEq.setText(on ? "EQ ON" : "EQ OFF");
-            stanicBtnEq.setBackgroundResource(on ? R.drawable.bg_stanic_btn_green : R.drawable.bg_stanic_btn_off);
-            stanicBtnEq.setTextColor(on ? 0xFF4ADE80 : 0xFF94A3B8);
+            StudioLights.applyLitButton(stanicBtnEq, on, 0xFF4ADE80, 10f, 0xFF06150B);
         }
         if (stanicBtnTube != null) {
             boolean on = fx.isTubeEnabled();
             stanicBtnTube.setText("TUBE");
-            stanicBtnTube.setBackgroundResource(on ? R.drawable.bg_stanic_btn_cyan : R.drawable.bg_stanic_btn_off);
-            stanicBtnTube.setTextColor(on ? 0xFF2EE6D6 : 0xFF94A3B8);
+            StudioLights.applyLitButton(stanicBtnTube, on, 0xFF2EE6D6, 10f, 0xFF04211D);
         }
         if (stanicBtnMask != null) {
             boolean on = fx.isAntiMaskingEnabled();
             stanicBtnMask.setText("DE-MASK");
-            stanicBtnMask.setBackgroundResource(on ? R.drawable.bg_stanic_btn_cyan : R.drawable.bg_stanic_btn_off);
-            stanicBtnMask.setTextColor(on ? 0xFF2EE6D6 : 0xFF94A3B8);
+            StudioLights.applyLitButton(stanicBtnMask, on, 0xFF2EE6D6, 10f, 0xFF04211D);
         }
         if (stanicBtnAuto != null) {
             boolean on = fx.isAutoGainEnabled();
             stanicBtnAuto.setText("AUTO GAIN");
-            stanicBtnAuto.setBackgroundResource(on ? R.drawable.bg_stanic_btn_green : R.drawable.bg_stanic_btn_off);
-            stanicBtnAuto.setTextColor(on ? 0xFF4ADE80 : 0xFF94A3B8);
+            StudioLights.applyLitButton(stanicBtnAuto, on, 0xFF4ADE80, 10f, 0xFF06150B);
         }
         if (stanicSrBadge != null) {
             int sr = fx.getLatestSampleRateHz();

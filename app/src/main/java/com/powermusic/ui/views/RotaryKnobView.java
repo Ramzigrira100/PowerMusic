@@ -39,6 +39,15 @@ public class RotaryKnobView extends View {
     private boolean steelHardwareStyle = false;
     private boolean neonWaveStyle = false;
     private boolean dynamicGlowByValue = false;
+    private boolean lampActive = true;
+
+    /** Pilot-lamp / LED-ring state: lit only while the knob's function is
+     *  actually engaged in the DSP chain. */
+    public void setLampActive(boolean active) {
+        if (lampActive == active) return;
+        lampActive = active;
+        invalidate();
+    }
     private int neonAccentColor = 0xFF35E0FF;
     private boolean showPercentText = true;
     private String valueTextOverride = null;
@@ -225,12 +234,10 @@ public class RotaryKnobView extends View {
             haloPaint.setColor((isDragging ? 0xAA000000 : 0x66000000) | rgb);
             canvas.drawCircle(cx, cy, radius + 1.8f * density, haloPaint);
 
-            arcPaint.setStrokeWidth(2.4f * density);
-            arcPaint.setColor(0x28FFFFFF);
-            canvas.drawArc(arcRect, 135f, 270f, false, arcPaint);
-
-            arcPaint.setColor(activeColor);
-            canvas.drawArc(arcRect, 135f, (percent / 100f) * 270f, false, arcPaint);
+            // LED lantern dots lit up to the real value (reference style)
+            StudioLights.drawLedDotRing(canvas, dotPaint, cx, cy, arcRadius,
+                    Math.max(1.2f, 1.45f * density), percent / 100f,
+                    activeColor, activeColor, lampActive, isDragging);
 
             shadowPaint.setColor(0x99000000);
             canvas.drawCircle(cx, cy + 1.8f * density, radius + 1.2f * density, shadowPaint);
@@ -260,6 +267,9 @@ public class RotaryKnobView extends View {
                     1.6f * density,
                     dotPaint);
 
+            StudioLights.drawPilotLamp(canvas, dotPaint, cx, cy,
+                    2.2f * density, percent > 90 ? 0xFFFF3B30 : activeColor, lampActive);
+
             labelPaint.setTextSize(7.6f * density);
             labelPaint.setColor(0xFFD5DCE6);
             canvas.drawText(knobLabel, cx, h - (showPercentText ? 11.5f : 4f) * density, labelPaint);
@@ -273,24 +283,10 @@ public class RotaryKnobView extends View {
         }
 
         if (steelHardwareStyle) {
-            // 11 radial machined tick lines (-135 to +135 degrees)
-            int ticks = 11;
-            float tickIn = radius + 2.5f * density;
-            float tickOut = radius + 6.5f * density;
-            dotPaint.setStrokeWidth(1.2f * density);
-            for (int i = 0; i < ticks; i++) {
-                float frac = (float) i / (ticks - 1);
-                float deg = -135f + frac * 270f;
-                double rad = Math.toRadians(deg - 90f);
-                boolean active = frac * 100f <= percent + 1f;
-                dotPaint.setColor(active ? 0xFFFDE68A : 0xAA94A3B8);
-                canvas.drawLine(
-                        cx + (float) Math.cos(rad) * tickIn,
-                        cy + (float) Math.sin(rad) * tickIn,
-                        cx + (float) Math.cos(rad) * tickOut,
-                        cy + (float) Math.sin(rad) * tickOut,
-                        dotPaint);
-            }
+            // Amber LED lantern dots lit up to the real value
+            StudioLights.drawLedDotRing(canvas, dotPaint, cx, cy,
+                    radius + 4.6f * density, Math.max(1.2f, 1.45f * density),
+                    percent / 100f, 0xFFFDE68A, 0xFFFFB347, lampActive, isDragging);
 
             shadowPaint.setColor(0xBB07080B);
             canvas.drawCircle(cx, cy + 1.5f * density, radius + 2.0f * density, shadowPaint);
@@ -311,6 +307,9 @@ public class RotaryKnobView extends View {
                     cy + (float) Math.sin(rad) * (radius * 0.85f),
                     indicatorPaint);
 
+            StudioLights.drawPilotLamp(canvas, dotPaint, cx, cy,
+                    2.2f * density, percent > 90 ? 0xFFFF3B30 : 0xFFF59E0B, lampActive);
+
             labelPaint.setTextSize(8.2f * density);
             labelPaint.setColor(0xFFE2E8F0);
             canvas.drawText(knobLabel, cx, h - (showPercentText ? 13f : 4f) * density, labelPaint);
@@ -321,19 +320,10 @@ public class RotaryKnobView extends View {
             return;
         }
 
-        // Scale dots around dial (-135 to +135 degrees)
-        int dots = 9;
-        float dotRing = radius + 6.5f * density;
-        for (int i = 0; i < dots; i++) {
-            float frac = (float) i / (dots - 1);
-            float deg = -135f + frac * 270f;
-            double rad = Math.toRadians(deg - 90f);
-            float dx = cx + (float) Math.cos(rad) * dotRing;
-            float dy = cy + (float) Math.sin(rad) * dotRing;
-            boolean active = frac * 100f <= percent + 1f;
-            dotPaint.setColor(active ? 0xFFC25216 : 0x668C6B4B);
-            canvas.drawCircle(dx, dy, (active ? 2.1f : 1.5f) * density, dotPaint);
-        }
+        // Warm LED lantern dots lit up to the real value
+        StudioLights.drawLedDotRing(canvas, dotPaint, cx, cy,
+                radius + 6.5f * density, Math.max(1.2f, 1.5f * density),
+                percent / 100f, 0xFFFFB347, 0xFFC25216, lampActive, isDragging);
 
         // Metallic knob body
         shadowPaint.setColor(0x30583214);
@@ -354,6 +344,9 @@ public class RotaryKnobView extends View {
         float x2 = cx + (float) Math.cos(rad) * (radius * 0.82f);
         float y2 = cy + (float) Math.sin(rad) * (radius * 0.82f);
         canvas.drawLine(x1, y1, x2, y2, indicatorPaint);
+
+        StudioLights.drawPilotLamp(canvas, dotPaint, cx, cy,
+                2.2f * density, percent > 90 ? 0xFFFF3B30 : 0xFFC25216, lampActive);
 
         labelPaint.setTextSize(10f * density);
         labelPaint.setColor(0xFF4B2E18);

@@ -205,28 +205,15 @@ public class StudioRingKnobView extends View {
         float activeSweep = sweepTotal * value;
         double pointerRad = Math.toRadians(startDeg + activeSweep);
 
-        // Outer ticks for Pulsar styles
+        // LED lantern dot ring for Pulsar styles (cap identity unchanged):
+        // gold dots on the silver dome, warm amber on the black cap, lit
+        // dot-by-dot up to the real value into red at the top.
         if (style == STYLE_PULSAR_BLACK || style == STYLE_PULSAR_SILVER) {
-            int ticks = style == STYLE_PULSAR_SILVER ? 28 : 19;
-            tickPaint.setColor(tickColor);
-            tickPaint.setStrokeWidth(Math.max(1f, (style == STYLE_PULSAR_SILVER ? 1.1f : 1.3f) * density));
-            for (int i = 0; i < ticks; i++) {
-                float tt = (float) i / (ticks - 1);
-                double rad = Math.toRadians(startDeg + tt * sweepTotal);
-                float rIn = outerR * 0.80f;
-                float rOut = outerR * (i % 3 == 0 ? 0.98f : 0.92f);
-                canvas.drawLine(
-                        cx + (float) Math.cos(rad) * rIn,
-                        cy + (float) Math.sin(rad) * rIn,
-                        cx + (float) Math.cos(rad) * rOut,
-                        cy + (float) Math.sin(rad) * rOut,
-                        tickPaint);
-            }
-            if (style == STYLE_PULSAR_SILVER && value > 0.01f) {
-                arcRect.set(cx - arcR * 0.90f, cy - arcR * 0.90f, cx + arcR * 0.90f, cy + arcR * 0.90f);
-                arcValPaint.setStrokeWidth(Math.max(1.8f, 2.2f * density));
-                canvas.drawArc(arcRect, startDeg, activeSweep, false, arcValPaint);
-            }
+            int dotStart = style == STYLE_PULSAR_SILVER ? 0xFFFFC94D : 0xFFFFB347;
+            int dotEnd = style == STYLE_PULSAR_SILVER ? 0xFFFF8A3D : 0xFFFF7A1F;
+            StudioLights.drawLedDotRing(canvas, pointerPaint, cx, cy,
+                    outerR * 0.90f, Math.max(1.2f, 1.45f * density),
+                    value, dotStart, dotEnd, lampActive, dragging);
         } else if (style == STYLE_ALA_GLOW) {
             // Reference style: dark realistic knob ringed by small LED dots
             // (like studio lanterns), lit dot-by-dot up to the real value,
@@ -275,20 +262,11 @@ public class StudioRingKnobView extends View {
                 canvas.drawCircle(ex, ey, dotR * 0.72f, pointerPaint);
             }
         } else {
-            // Track arc for RING_THIN
-            arcRect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR);
-            float trackW = 2.4f * density;
-            arcBgPaint.setStrokeWidth(trackW);
-            arcBgPaint.setColor(0x44FFFFFF);
-            canvas.drawArc(arcRect, startDeg, sweepTotal, false, arcBgPaint);
-
-            if (value > 0.005f) {
-                arcValPaint.setStrokeWidth(trackW + (dragging ? 0.9f * density : 0f));
-                if (accentStart == accentEnd) {
-                    arcValPaint.setColor(accentStart);
-                }
-                canvas.drawArc(arcRect, startDeg, activeSweep, false, arcValPaint);
-            }
+            // RING_THIN (Datamind): LED lantern dots in the knob accent,
+            // lit up to the real value; thin cap and centre dot unchanged.
+            StudioLights.drawLedDotRing(canvas, pointerPaint, cx, cy,
+                    arcR, Math.max(1.2f, 1.45f * density),
+                    value, accentStart, accentEnd, lampActive, dragging);
         }
 
         // Cast drop shadow under knob cap
@@ -358,6 +336,14 @@ public class StudioRingKnobView extends View {
                     cx + (float) Math.cos(pointerRad) * pOut,
                     cy + (float) Math.sin(pointerRad) * pOut,
                     pointerPaint);
+            if (style != STYLE_ALA_GLOW) {
+                // Centre pilot lamp (Pulsar): lit only while the function
+                // is actually engaged, red near the top of the travel.
+                int lampCol = value > 0.9f ? 0xFFFF3B30
+                        : (style == STYLE_PULSAR_SILVER ? 0xFFFFC94D : 0xFFFFB347);
+                StudioLights.drawPilotLamp(canvas, pointerPaint, cx, cy,
+                        2.4f * density, lampCol, lampActive);
+            }
             if (style == STYLE_ALA_GLOW) {
                 // Centre pilot lamp: lit in the accent (red near max) only
                 // while this knob's function is actually engaged.

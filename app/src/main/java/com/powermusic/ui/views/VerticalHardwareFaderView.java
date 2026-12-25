@@ -45,6 +45,14 @@ public class VerticalHardwareFaderView extends View {
     private String label = "CH";
     private String valueOverride = null;
     private OnFaderChangedListener listener;
+    private boolean lampActive = true;
+
+    /** LED column state: lit only while the fader's function is engaged. */
+    public void setLampActive(boolean active) {
+        if (lampActive == active) return;
+        lampActive = active;
+        invalidate();
+    }
 
     public VerticalHardwareFaderView(Context context) {
         super(context);
@@ -244,6 +252,36 @@ public class VerticalHardwareFaderView extends View {
 
             thumbLinePaint.setColor(accentColor);
             canvas.drawLine(thumbRect.left + 2f * density, valY, thumbRect.right - 2f * density, valY, thumbLinePaint);
+        }
+
+        // LED lantern dot column flanking the track, lit up to the real
+        // value (green -> yellow -> red toward the top, studio scale).
+        {
+            int dots = 15;
+            float dotX = cx + Math.min(w * 0.38f, 13f * density);
+            float dotR = Math.max(1.1f, 1.35f * density);
+            for (int i = 0; i < dots; i++) {
+                float tt = (float) i / (dots - 1);
+                float dy = botY - tt * trackH;
+                int col = tt < 0.62f
+                        ? StudioLights.lerpColor(accentColor, 0xFFFACC15, tt / 0.62f)
+                        : StudioLights.lerpColor(0xFFFACC15, 0xFFFF3B30, (tt - 0.62f) / 0.38f);
+                boolean lit = tt <= frac + 0.5f / dots && frac > 0.005f;
+                if (lit) {
+                    fillPaint.setColor(StudioLights.withAlpha(col, lampActive ? 0x3D : 0x14));
+                    canvas.drawCircle(dotX, dy, dotR * 2.4f, fillPaint);
+                    fillPaint.setColor(lampActive ? col : StudioLights.withAlpha(col, 0x59));
+                    canvas.drawCircle(dotX, dy, dotR, fillPaint);
+                    if (lampActive) {
+                        fillPaint.setColor(0xD9FFFFFF);
+                        canvas.drawCircle(dotX - dotR * 0.25f, dy - dotR * 0.25f,
+                                dotR * 0.42f, fillPaint);
+                    }
+                } else {
+                    fillPaint.setColor(StudioLights.withAlpha(col, 0x24));
+                    canvas.drawCircle(dotX, dy, dotR * 0.82f, fillPaint);
+                }
+            }
         }
 
         // Bottom label & value

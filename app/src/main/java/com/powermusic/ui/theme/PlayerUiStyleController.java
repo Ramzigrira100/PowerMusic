@@ -49,6 +49,7 @@ import com.powermusic.ui.views.NeonWaveformView;
 import com.powermusic.ui.views.RetroVinylView;
 import com.powermusic.ui.views.RotaryKnobView;
 import com.powermusic.ui.views.SignalWarningLampsView;
+import com.powermusic.ui.views.StudioLights;
 import com.powermusic.ui.views.SpeakerMetricsView;
 import com.powermusic.ui.views.VerticalHardwareFaderView;
 import com.powermusic.util.TimeFormatter;
@@ -2715,8 +2716,7 @@ public class PlayerUiStyleController {
 
     public void updateNeonWaveV2DiscoBadge(boolean isDiscoClub) {
         if (nwv2BtnDiscoMode != null) {
-            nwv2BtnDiscoMode.setBackgroundResource(isDiscoClub
-                    ? R.drawable.bg_nwv2_chip_pink : R.drawable.bg_nwv2_glass_card_pink);
+            StudioLights.applyLitButton(nwv2BtnDiscoMode, isDiscoClub, 0xFFFF4FD8, 14f, 0xFF2B041D);
         }
         if (nwv2TextDisco != null) {
             nwv2TextDisco.setTextColor(isDiscoClub ? 0xFFFF4FD8 : 0xFFFFFFFF);
@@ -2768,32 +2768,43 @@ public class PlayerUiStyleController {
             nwv2KnobBassDrive.setPercent(fxEngine.isTubeEnabled() ? Math.max(0, Math.min(100, fxEngine.getTubeDrivePercent())) : 0);
         }
 
+        // Knob pilot lamps follow the real DSP state, never decoration.
+        if (nwv2KnobGainL != null) nwv2KnobGainL.setLampActive(!fxEngine.isMasterBypass());
+        if (nwv2KnobBass != null) nwv2KnobBass.setLampActive(fxEngine.isEqEnabled());
+        if (nwv2KnobBassSub != null) nwv2KnobBassSub.setLampActive(fxEngine.isEqEnabled());
+        if (nwv2KnobClarity != null) nwv2KnobClarity.setLampActive(fxEngine.isEqEnabled());
+        if (nwv2KnobPan != null) nwv2KnobPan.setLampActive(fxEngine.getBalancePercent() != 0);
+        if (nwv2KnobWidth != null) nwv2KnobWidth.setLampActive(fxEngine.getStereoWidthPercent() != 100);
+        if (nwv2KnobLoud != null) nwv2KnobLoud.setLampActive(fxEngine.getLoudnessPercent() > 0);
+        if (nwv2KnobMasterVol != null) nwv2KnobMasterVol.setLampActive(readSystemVolumePercent() > 0);
+        if (nwv2KnobMasterLimiter != null) nwv2KnobMasterLimiter.setLampActive(true);
+        if (nwv2KnobMasterComp != null) nwv2KnobMasterComp.setLampActive(fxEngine.getCompressorRatio() > 1.01f);
+        if (nwv2KnobBassPunch != null) nwv2KnobBassPunch.setLampActive(fxEngine.getPurificationBassBoostDb() > 0f);
+        if (nwv2KnobBassDrive != null) nwv2KnobBassDrive.setLampActive(fxEngine.isTubeEnabled());
+
         int qm = fxEngine.getActiveQuickMode();
         if (nwv2BtnQuickMode != null) {
             if (qm == AudioFxEngine.QUICK_CLEAN_4K) {
                 nwv2BtnQuickMode.setText(R.string.nwv2_quick_clean);
-                nwv2BtnQuickMode.setBackgroundResource(R.drawable.bg_nwv2_chip_cyan);
-                nwv2BtnQuickMode.setTextColor(0xFF35E0FF);
+                StudioLights.applyLitButton(nwv2BtnQuickMode, true, 0xFF35E0FF, 12f, 0xFF04222B);
             } else if (qm == AudioFxEngine.QUICK_BASS_PRO) {
                 nwv2BtnQuickMode.setText(R.string.nwv2_quick_bass);
-                nwv2BtnQuickMode.setBackgroundResource(R.drawable.bg_nwv2_chip_pink);
-                nwv2BtnQuickMode.setTextColor(0xFFFF4FD8);
+                StudioLights.applyLitButton(nwv2BtnQuickMode, true, 0xFFFF4FD8, 12f, 0xFF2B041D);
             } else if (qm == AudioFxEngine.QUICK_CLUB) {
                 nwv2BtnQuickMode.setText(R.string.nwv2_quick_club);
-                nwv2BtnQuickMode.setBackgroundResource(R.drawable.bg_nwv2_chip_pink);
-                nwv2BtnQuickMode.setTextColor(0xFFFF4FD8);
+                StudioLights.applyLitButton(nwv2BtnQuickMode, true, 0xFFFF4FD8, 12f, 0xFF2B041D);
             } else {
                 nwv2BtnQuickMode.setText(R.string.nwv2_quick_flat);
-                nwv2BtnQuickMode.setBackgroundResource(R.drawable.bg_nwv2_chip_dim);
-                nwv2BtnQuickMode.setTextColor(0xFF9AA4B2);
+                StudioLights.applyLitButton(nwv2BtnQuickMode, false, 0xFF35E0FF, 12f, 0xFF04222B);
             }
         }
 
         boolean bypassed = fxEngine.isMasterBypass();
         if (nwv2BadgeDspLive != null) {
             nwv2BadgeDspLive.setText(bypassed ? R.string.nwv2_dsp_bypassed : R.string.nwv2_dsp_live);
-            nwv2BadgeDspLive.setBackgroundResource(bypassed ? R.drawable.bg_nwv2_chip_pink : R.drawable.bg_nwv2_pill_green);
-            nwv2BadgeDspLive.setTextColor(bypassed ? 0xFFFF4FD8 : 0xFF4CFF8A);
+            StudioLights.applyLitButton(nwv2BadgeDspLive, true,
+                    bypassed ? 0xFFFF4FD8 : 0xFF4CFF8A, 12f,
+                    bypassed ? 0xFF2B041D : 0xFF062B12);
         }
         if (nwv2DspWave != null) nwv2DspWave.setBypassed(bypassed);
         if (nwv2BtnSnapAb != null) {
@@ -2911,12 +2922,10 @@ public class PlayerUiStyleController {
         if (nwv2BtnAbLoop != null) {
             if (text != null) {
                 nwv2BtnAbLoop.setText(text);
-                nwv2BtnAbLoop.setBackgroundResource(R.drawable.bg_nwv2_chip_pink);
-                nwv2BtnAbLoop.setTextColor(0xFFFF4FD8);
+                StudioLights.applyLitButton(nwv2BtnAbLoop, true, 0xFFFF4FD8, 12f, 0xFF2B041D);
             } else {
                 nwv2BtnAbLoop.setText(R.string.badge_ab_loop);
-                nwv2BtnAbLoop.setBackgroundResource(R.drawable.bg_nwv2_chip_dim);
-                nwv2BtnAbLoop.setTextColor(0xFF9AA4B2);
+                StudioLights.applyLitButton(nwv2BtnAbLoop, false, 0xFFFF4FD8, 12f, 0xFF2B041D);
             }
         }
     }
@@ -2976,7 +2985,12 @@ public class PlayerUiStyleController {
     }
 
     public void syncRetroKnobsFromSystemAndFx() {
-        if (retroKnobVolume != null) retroKnobVolume.setPercent(readSystemVolumePercent());
+        if (retroKnobVolume != null) {
+            retroKnobVolume.setPercent(readSystemVolumePercent());
+            retroKnobVolume.setLampActive(readSystemVolumePercent() > 0);
+        }
+        if (retroKnobBass != null) retroKnobBass.setLampActive(fxEngine.isEqEnabled());
+        if (retroKnobTreble != null) retroKnobTreble.setLampActive(fxEngine.isEqEnabled());
         if (retroKnobBass != null) {
             retroKnobBass.setPercent(Math.max(0, Math.min(100, fxEngine.getBassBoostPercent() / 2)));
             retroKnobBass.setValueTextOverride(fxEngine.getBassBoostPercent() + "%");
@@ -3148,11 +3162,18 @@ public class PlayerUiStyleController {
         if (amberFaderSub != null) amberFaderSub.setPercent(fxEngine.getSubHarmonicPercent());
         if (amberFaderAir != null) amberFaderAir.setPercent(fxEngine.getAmbientClarityPercent());
         if (amberFaderOut != null) amberFaderOut.setPercent(readSystemVolumePercent());
+        // Knob/fader pilot lamps follow the real DSP state.
+        if (amberKnobGain != null) amberKnobGain.setLampActive(!fxEngine.isMasterBypass());
+        if (amberKnobComp != null) amberKnobComp.setLampActive(fxEngine.getCompressorRatio() > 1.01f);
+        if (amberKnobHpf != null) amberKnobHpf.setLampActive(fxEngine.getHpfHz() > 20);
+        if (amberKnobWidth != null) amberKnobWidth.setLampActive(fxEngine.getStereoWidthPercent() != 100);
+        if (amberFaderSub != null) amberFaderSub.setLampActive(fxEngine.getSubHarmonicPercent() > 0);
+        if (amberFaderAir != null) amberFaderAir.setLampActive(fxEngine.getAmbientClarityPercent() > 0);
+        if (amberFaderOut != null) amberFaderOut.setLampActive(readSystemVolumePercent() > 0);
         if (amberBtnDspToggle != null) {
             boolean bypassed = fxEngine.isMasterBypass();
             amberBtnDspToggle.setText(bypassed ? "BYPASS" : "DSP ON");
-            amberBtnDspToggle.setBackgroundResource(bypassed ? R.drawable.bg_amber_pill_off : R.drawable.bg_amber_pill_on);
-            amberBtnDspToggle.setTextColor(bypassed ? 0xFF9AA0AA : 0xFF1A0A00);
+            StudioLights.applyLitButton(amberBtnDspToggle, !bypassed, 0xFFFF8A1F, 10f, 0xFF1A0A00);
         }
         if (amberCurveGraph != null) amberCurveGraph.setEqBandsDb(fxEngine.getUiBandGainsDb());
     }
@@ -3196,6 +3217,16 @@ public class PlayerUiStyleController {
             magentaFaderHpf.setPercent(Math.max(0, Math.min(100, Math.round(((hz - 20f) / 230f) * 100f))));
             magentaFaderHpf.setValueOverride(hz + "Hz");
         }
+        // Knob/fader pilot lamps follow the real DSP state.
+        if (magentaKnobGain != null) magentaKnobGain.setLampActive(!fxEngine.isMasterBypass());
+        if (magentaKnobBass != null) magentaKnobBass.setLampActive(fxEngine.isEqEnabled());
+        if (magentaKnobAir != null) magentaKnobAir.setLampActive(fxEngine.isEqEnabled());
+        if (magentaKnobPan != null) magentaKnobPan.setLampActive(fxEngine.getBalancePercent() != 0);
+        if (magentaKnobWidth != null) magentaKnobWidth.setLampActive(fxEngine.getStereoWidthPercent() != 100);
+        if (magentaKnobTube != null) magentaKnobTube.setLampActive(fxEngine.isTubeEnabled());
+        if (magentaFaderLimit != null) magentaFaderLimit.setLampActive(true);
+        if (magentaFaderComp != null) magentaFaderComp.setLampActive(fxEngine.getCompressorRatio() > 1.01f);
+        if (magentaFaderHpf != null) magentaFaderHpf.setLampActive(fxEngine.getHpfHz() > 20);
         updateMagentaPadsAndRockers();
     }
 
@@ -3297,6 +3328,15 @@ public class PlayerUiStyleController {
             magmaKnobOut.setPercent(vol);
             magmaKnobOut.setValueTextOverride(vol + "%");
         }
+        // Knob pilot lamps follow the real DSP state.
+        if (magmaKnobSens != null) magmaKnobSens.setLampActive(fxEngine.getCompressorRatio() > 1.01f);
+        if (magmaKnobRelief != null) magmaKnobRelief.setLampActive(fxEngine.getHpfHz() > 20);
+        if (magmaKnobBeauty != null) magmaKnobBeauty.setLampActive(fxEngine.getTapeWarmthPercent() > 0);
+        if (magmaKnobBeast != null) magmaKnobBeast.setLampActive(fxEngine.isTubeEnabled());
+        if (magmaKnobPre != null) magmaKnobPre.setLampActive(!fxEngine.isMasterBypass());
+        if (magmaKnobPost != null) magmaKnobPost.setLampActive(fxEngine.isEqEnabled());
+        if (magmaKnobMix != null) magmaKnobMix.setLampActive(fxEngine.isReverbEnabled());
+        if (magmaKnobOut != null) magmaKnobOut.setLampActive(readSystemVolumePercent() > 0);
         updateMagmaSwitches();
     }
 
@@ -3305,12 +3345,13 @@ public class PlayerUiStyleController {
         if (magmaBtnTx != null) {
             boolean tx = fxEngine.isHeadphoneCrossfeedEnabled();
             magmaBtnTx.setText(tx ? "TX : ON" : "TX : OFF");
-            magmaBtnTx.setTextColor(tx ? 0xFFFFB347 : 0xFF9AA6B8);
+            StudioLights.applyLitButton(magmaBtnTx, tx, 0xFFFFB347, 10f, 0xFF1A0E00);
         }
         if (magmaBtnTypeAb != null) {
             boolean isA = fxEngine.getActiveSnapshotSlot() == 0;
             magmaBtnTypeAb.setText(isA ? "TYPE : A" : "TYPE : B");
-            magmaBtnTypeAb.setTextColor(isA ? 0xFFFFB347 : 0xFFE55050);
+            StudioLights.applyLitButton(magmaBtnTypeAb, true,
+                    isA ? 0xFFFFB347 : 0xFFE55050, 10f, 0xFF1A0E00);
         }
     }
 

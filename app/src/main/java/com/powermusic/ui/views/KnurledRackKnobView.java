@@ -40,6 +40,15 @@ public class KnurledRackKnobView extends View {
     private float dragAccumPx = 0f;
     private int activePointerId = -1;
     private OnKnobChangedListener listener;
+    private boolean lampActive = true;
+
+    /** Pilot-lamp / LED-ring state: lit only while the knob's function is
+     *  actually engaged in the DSP chain. */
+    public void setLampActive(boolean active) {
+        if (lampActive == active) return;
+        lampActive = active;
+        invalidate();
+    }
 
     public KnurledRackKnobView(Context context) {
         super(context);
@@ -197,23 +206,12 @@ public class KnurledRackKnobView extends View {
         float cy = usableH * 0.50f;
         float r = Math.min(w * 0.33f, usableH * 0.36f);
 
-        // Radial studio tick ring around knob
-        int ticks = largeStyle ? 21 : 11;
-        float tIn = r + 3.0f * density;
-        float tOut = r + (largeStyle ? 6.8f : 5.2f) * density;
-        for (int i = 0; i < ticks; i++) {
-            float f = i / (float) (ticks - 1);
-            double rad = Math.toRadians(135f + f * 270f);
-            boolean major = largeStyle ? (i % 4 == 0) : (i % 2 == 0);
-            tickPaint.setStrokeWidth((major ? 1.5f : 0.9f) * density);
-            tickPaint.setColor(f <= (percent / 100f) + 0.01f ? 0xFFFFB347 : 0x88CBD5E1);
-            canvas.drawLine(
-                    cx + (float) Math.cos(rad) * tIn,
-                    cy + (float) Math.sin(rad) * tIn,
-                    cx + (float) Math.cos(rad) * (major ? tOut : tOut - 1.4f * density),
-                    cy + (float) Math.sin(rad) * (major ? tOut : tOut - 1.4f * density),
-                    tickPaint);
-        }
+        // Amber LED lantern dots lit up to the real value, red at the top
+        StudioLights.drawLedDotRing(canvas, tickPaint, cx, cy,
+                r + (largeStyle ? 5.4f : 4.6f) * density,
+                Math.max(1.2f, (largeStyle ? 1.6f : 1.4f) * density),
+                percent / 100f, 0xFFFFB347, 0xFFFF7A1F,
+                lampActive, isDragging());
 
         // Drop shadow + black knurled skirt
         canvas.drawCircle(cx, cy + 2.5f * density, r + 1.5f * density, shadowPaint);
@@ -248,6 +246,9 @@ public class KnurledRackKnobView extends View {
                 cx + (float) Math.cos(pRad) * (r * 0.84f),
                 cy + (float) Math.sin(pRad) * (r * 0.84f),
                 pointerPaint);
+
+        StudioLights.drawPilotLamp(canvas, tickPaint, cx, cy,
+                2.2f * density, percent > 90 ? 0xFFFF3B30 : 0xFFFFB347, lampActive);
 
         labelPaint.setTextSize((largeStyle ? 9.5f : 7.6f) * density);
         canvas.drawText(label, cx, h - (valueOverride != null ? 11f : 3.5f) * density, labelPaint);
