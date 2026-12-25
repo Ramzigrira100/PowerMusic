@@ -2,9 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network access for official YouTube Music embed playback -->
-    <uses-permission android:name="android.permission.INTERNET" />
-
     <!-- Only this app (same signing key) may send widget control broadcasts.
          The system AppWidget service and our own PendingIntents still pass. -->
     <permission
@@ -61,13 +58,6 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="audio/*" />
-            </intent-filter>
-
-            <!-- Allow sharing YouTube links directly into PowerMusic YouTube Deck -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 

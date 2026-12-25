@@ -25,14 +25,6 @@
 -dontwarn kotlinx.coroutines.**
 -dontwarn sun.misc.**
 
-# Preserve @JavascriptInterface methods exposed to YouTube Player WebView
--keepclassmembers class com.powermusic.ui.YoutubeMusicDialog$NeonYtBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
-
 # Preserve AndroidManifest entry points, BroadcastReceivers & AppWidget provider
 -keep public class com.powermusic.MainActivity { *; }
 -keep public class com.powermusic.audio.NeonAudioService { *; }

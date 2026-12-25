@@ -97,17 +97,6 @@
                         android:src="@drawable/ic_auto_awesome"
                         app:tint="#FF00E5C0" />
 
-                    <ImageButton
-                        android:id="@+id/nwv2_btn_youtube"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:layout_marginEnd="4dp"
-                        android:background="@drawable/bg_nwv2_chip_dim"
-                        android:contentDescription="@string/cd_youtube_music"
-                        android:padding="7dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_youtube"
-                        app:tint="#FFFF4FD8" />
 
                     <ImageButton
                         android:id="@+id/nwv2_btn_drive"

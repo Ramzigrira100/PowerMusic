@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cloud backup: settings + user playlists only. YouTube history, library
+<!-- Cloud backup: settings + user playlists only. Library
      URIs/lyrics/resume positions and listening stats never go to the cloud;
      they are included only in direct device-to-device transfer.
      Hearing dose and widget state are excluded everywhere.
@@ -20,6 +20,5 @@
         <include domain="sharedpref" path="pro_studio_rack_prefs.xml"/>
         <include domain="sharedpref" path="neon_wave_library.xml"/>
         <include domain="sharedpref" path="neon_wave_listening_stats.xml"/>
-        <include domain="sharedpref" path="neon_wave_youtube.xml"/>
     </device-transfer>
 </data-extraction-rules>

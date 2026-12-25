@@ -225,27 +225,13 @@
     <string name="nav_library">Library</string>
     <string name="nav_studio">Studio</string>
 
-    <!-- Pro Studio Rack, Per-Track Resume & YouTube Deck -->
+    <!-- Pro Studio Rack & Per-Track Resume -->
     <string name="toast_snapshot_saved">Snapshot %s saved</string>
     <string name="toast_snapshot_switched">Switched to Snapshot %s</string>
     <string name="toast_master_bypass_on">Master Bypass ON (Clean Signal)</string>
     <string name="toast_master_bypass_off">Studio DSP Live</string>
     <string name="fx_auto_resume">Resume Tracks Where Stopped</string>
     <string name="toast_resumed_track">Resumed from %s</string>
-    <string name="btn_youtube_music">Play from YouTube</string>
-    <string name="cd_youtube_music">Open YouTube Music Deck</string>
-    <string name="yt_deck_title">YouTube Music Deck</string>
-    <string name="yt_deck_subtitle">Official YouTube Embed Stream &amp; Queue</string>
-    <string name="yt_tab_player">Player</string>
-    <string name="yt_tab_browse">Search YT</string>
-    <string name="yt_input_hint">Paste YouTube URL/ID or search song…</string>
-    <string name="yt_btn_go">Go</string>
-    <string name="yt_empty_player_hint">Paste any YouTube music link above or tap Search YT to browse and play</string>
-    <string name="yt_ready_status">Official YouTube IFrame Player</string>
-    <string name="yt_queue_title">YouTube Saved Queue</string>
-    <string name="yt_queue_empty">No saved YouTube tracks yet. Paste a link or search above.</string>
-    <string name="yt_resuming_at">Resume %s</string>
-    <string name="yt_embed_error">Video cannot be embedded (Code %d). Try another track.</string>
 
     <!-- 3D Gyro Stage, Harmonic Match & Reference EQ -->
     <string name="btn_stage_3d">3D Crystal Stage</string>

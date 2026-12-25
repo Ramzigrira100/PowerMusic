@@ -147,18 +147,6 @@
                 app:strokeColor="@color/neon_magenta" />
         </LinearLayout>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/sheet_btn_youtube_music"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="@string/btn_youtube_music"
-            android:textColor="@color/neon_magenta"
-            android:textSize="12.5sp"
-            app:icon="@drawable/ic_youtube"
-            app:iconTint="@color/neon_magenta"
-            app:strokeColor="@color/neon_magenta" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/sheet_btn_pro_analysis"

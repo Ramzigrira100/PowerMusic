@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Pre-Android 12 backup rules. Only settings + user playlists are backed up.
-     Listening history/stats, YouTube queue, library URIs/lyrics/resume positions,
+     Listening history/stats, library URIs/lyrics/resume positions,
      hearing dose and widget state deliberately stay on the device.
      File names must match the SharedPreferences names in code exactly. -->
 <full-backup-content>

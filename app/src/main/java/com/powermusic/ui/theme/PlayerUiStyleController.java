@@ -71,7 +71,6 @@ public class PlayerUiStyleController {
         void onGainKnobsChanged(float gainLDb, float gainRDb);
         void onUiStyleButtonClicked();
         void onStageVisibilityUpdated();
-        void onYoutubeClicked();
         void onDriveClicked();
         void onPickFilesClicked();
         void onRescanClicked();
@@ -106,7 +105,6 @@ public class PlayerUiStyleController {
     private View btnUiStyle;
     private ImageView iconUiStyle;
     private TextView textUiStyleLabel;
-    private ImageButton btnYoutubeMusic;
     private ImageButton btnDriveMode;
     private ImageButton btnPickFiles;
     private ImageButton btnRescan;
@@ -284,7 +282,6 @@ public class PlayerUiStyleController {
     private TextView nwv2HeaderTitle;
     private View nwv2BtnProAnalysis;
     private View nwv2BtnNeuroBassLab;
-    private View nwv2BtnYoutube;
     private View nwv2BtnDrive;
     private View nwv2BtnPickFiles;
     private View nwv2BtnRescan;
@@ -437,7 +434,6 @@ public class PlayerUiStyleController {
         btnUiStyle = activity.findViewById(R.id.btn_ui_style);
         iconUiStyle = activity.findViewById(R.id.icon_ui_style);
         textUiStyleLabel = activity.findViewById(R.id.text_ui_style_label);
-        btnYoutubeMusic = activity.findViewById(R.id.btn_youtube_music);
         btnDriveMode = activity.findViewById(R.id.btn_drive_mode);
         btnPickFiles = activity.findViewById(R.id.btn_pick_files);
         btnRescan = activity.findViewById(R.id.btn_rescan);
@@ -492,7 +488,6 @@ public class PlayerUiStyleController {
         nwv2HeaderTitle = activity.findViewById(R.id.nwv2_header_title);
         nwv2BtnProAnalysis = activity.findViewById(R.id.nwv2_btn_pro_analysis);
         nwv2BtnNeuroBassLab = activity.findViewById(R.id.nwv2_btn_neurobass_lab);
-        nwv2BtnYoutube = activity.findViewById(R.id.nwv2_btn_youtube);
         nwv2BtnDrive = activity.findViewById(R.id.nwv2_btn_drive);
         nwv2BtnPickFiles = activity.findViewById(R.id.nwv2_btn_pick_files);
         nwv2BtnRescan = activity.findViewById(R.id.nwv2_btn_rescan);
@@ -574,7 +569,6 @@ public class PlayerUiStyleController {
 
         if (nwv2BtnProAnalysis != null) nwv2BtnProAnalysis.setOnClickListener(v -> callback.onProAnalysisClicked());
         if (nwv2BtnNeuroBassLab != null) nwv2BtnNeuroBassLab.setOnClickListener(v -> callback.onNeuroBassLabClicked());
-        if (nwv2BtnYoutube != null) nwv2BtnYoutube.setOnClickListener(v -> callback.onYoutubeClicked());
         if (nwv2BtnDrive != null) nwv2BtnDrive.setOnClickListener(v -> callback.onDriveClicked());
         if (nwv2BtnPickFiles != null) nwv2BtnPickFiles.setOnClickListener(v -> callback.onPickFilesClicked());
         if (nwv2BtnRescan != null) nwv2BtnRescan.setOnClickListener(v -> callback.onRescanClicked());
@@ -1770,7 +1764,6 @@ public class PlayerUiStyleController {
             if (btnUiStyle != null) btnUiStyle.setBackgroundResource(R.drawable.bg_retro_sub_card);
             if (iconUiStyle != null) iconUiStyle.setColorFilter(0xFFC25216);
             if (textUiStyleLabel != null) textUiStyleLabel.setTextColor(0xFF2D1B10);
-            if (btnYoutubeMusic != null) btnYoutubeMusic.setColorFilter(0xFF96380A);
             if (btnDriveMode != null) btnDriveMode.setColorFilter(0xFF96380A);
             if (btnPickFiles != null) btnPickFiles.setColorFilter(0xFF96380A);
             if (btnRescan != null) btnRescan.setColorFilter(0xFF6B492D);
@@ -1822,7 +1815,6 @@ public class PlayerUiStyleController {
             if (btnUiStyle != null) btnUiStyle.setBackgroundResource(R.drawable.bg_liquid_glass_card);
             if (iconUiStyle != null) iconUiStyle.setColorFilter(0xFF6D28D9);
             if (textUiStyleLabel != null) textUiStyleLabel.setTextColor(0xFF1E1B4B);
-            if (btnYoutubeMusic != null) btnYoutubeMusic.setColorFilter(0xFF6D28D9);
             if (btnDriveMode != null) btnDriveMode.setColorFilter(0xFF6D28D9);
             if (btnPickFiles != null) btnPickFiles.setColorFilter(0xFF6D28D9);
             if (btnRescan != null) btnRescan.setColorFilter(0xFF4338CA);
@@ -1918,7 +1910,6 @@ public class PlayerUiStyleController {
                         currentMode == UiStyleMode.POWER_3D ? effectivePalette.primaryNeon : effectivePalette.secondaryNeon);
                 if (textUiStyleLabel != null) textUiStyleLabel.setTextColor(0xFFF8FAFC);
 
-                apply3DCircleBg(btnYoutubeMusic, currentMode == UiStyleMode.POWER_3D ? 0xFFFF4FD8 : effectivePalette.primaryNeon);
                 apply3DCircleBg(btnDriveMode, currentMode == UiStyleMode.POWER_3D ? 0xFF9B6BFF : effectivePalette.secondaryNeon);
                 apply3DCircleBg(btnPickFiles, currentMode == UiStyleMode.POWER_3D ? 0xFF35E0FF : effectivePalette.secondaryNeon);
                 apply3DCircleBg(btnRescan, currentMode == UiStyleMode.POWER_3D ? 0xFF9AA4B2 : 0xFFCBD5E1);
@@ -1949,7 +1940,6 @@ public class PlayerUiStyleController {
                 if (btnUiStyle != null) btnUiStyle.setBackgroundResource(R.drawable.bg_pill_badge);
                 if (iconUiStyle != null) iconUiStyle.setColorFilter(effectivePalette.secondaryNeon);
                 if (textUiStyleLabel != null) textUiStyleLabel.setTextColor(headerTitleColor);
-                if (btnYoutubeMusic != null) btnYoutubeMusic.setColorFilter(effectivePalette.primaryNeon);
                 if (btnDriveMode != null) btnDriveMode.setColorFilter(effectivePalette.primaryNeon);
                 if (btnPickFiles != null) btnPickFiles.setColorFilter(effectivePalette.secondaryNeon);
                 if (btnRescan != null) btnRescan.setColorFilter(secondaryColor);

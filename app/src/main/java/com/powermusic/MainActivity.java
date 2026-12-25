@@ -63,7 +63,6 @@ import com.powermusic.audio.NeonAudioService;
 import com.powermusic.data.AudioLibraryRepository;
 import com.powermusic.data.ListeningStatsTracker;
 import com.powermusic.data.PlaylistRepository;
-import com.powermusic.data.YoutubeRepository;
 import com.powermusic.model.EqPreset;
 import com.powermusic.model.Playlist;
 import com.powermusic.model.Track;
@@ -72,7 +71,6 @@ import com.powermusic.proanalysis.viewmodel.ProAnalysisViewBridge;
 import com.powermusic.ui.CinematicStageDialog;
 import com.powermusic.ui.DisplayAndGesturesDialog;
 import com.powermusic.ui.EarCalibrationDialog;
-import com.powermusic.ui.YoutubeMusicDialog;
 import com.powermusic.ui.adapter.PresetAdapter;
 import com.powermusic.ui.adapter.TrackAdapter;
 import com.powermusic.ui.theme.AlbumColorExtractor;
@@ -378,8 +376,6 @@ public class MainActivity extends AppCompatActivity {
     private int lastAbLoopState = -1;
     private boolean hasRequestedAudioPermissionOnce = false;
 
-    private YoutubeRepository youtubeRepository;
-    private YoutubeMusicDialog youtubeMusicDialog;
     private CinematicStageDialog cinematicStageDialog;
     private List<LrcParser.LyricLine> stageLyricLines = new ArrayList<>();
     private String stageLyricsTrackId = null;
@@ -523,7 +519,6 @@ public class MainActivity extends AppCompatActivity {
         statsTracker = new ListeningStatsTracker(this);
         hapticBassSync = new HapticBassSync(this);
         audioTester = new BuiltInAudioTester();
-        youtubeRepository = new YoutubeRepository(this);
         fxEngine = AudioFxEngine.getInstance();
         fxEngine.init(this);
         resourceOptimizer = DeviceResourceOptimizer.getInstance(this);
@@ -713,10 +708,6 @@ public class MainActivity extends AppCompatActivity {
         View neuroBassBtn = findViewById(R.id.btn_neurobass_lab);
         if (neuroBassBtn != null) {
             neuroBassBtn.setOnClickListener(v -> openNeuroBassLabDialog());
-        }
-        View youtubeBtn = findViewById(R.id.btn_youtube_music);
-        if (youtubeBtn != null) {
-            youtubeBtn.setOnClickListener(v -> openYoutubeMusicDialog(null));
         }
         View driveBtn = findViewById(R.id.btn_drive_mode);
         if (driveBtn != null) {
@@ -1006,7 +997,6 @@ public class MainActivity extends AppCompatActivity {
         reactiveButtonAnimator.registerIconButton(btnRepeat, 220f, false);
         reactiveButtonAnimator.registerIconButton(btnFavorite, 285f, false);
         reactiveButtonAnimator.registerIconButton(btnMoreOptions, 330f, true);
-        reactiveButtonAnimator.registerIconButton(findViewById(R.id.btn_youtube_music), 310f, true);
         reactiveButtonAnimator.registerIconButton(findViewById(R.id.btn_drive_mode), 15f, true);
         reactiveButtonAnimator.registerIconButton(findViewById(R.id.btn_pick_files), 55f, true);
         reactiveButtonAnimator.registerIconButton(findViewById(R.id.btn_rescan), 140f, true);
@@ -2053,9 +2043,6 @@ public class MainActivity extends AppCompatActivity {
                         isScrolledPastHero = isPlayControlScrolledOffTop(curScrollY);
                         updateStickyMiniPlayerVisibility();
                     }
-                    @Override public void onYoutubeClicked() {
-                        openYoutubeMusicDialog(null);
-                    }
                     @Override public void onDriveClicked() {
                         showDriveModeDialog();
                     }
@@ -2378,11 +2365,7 @@ public class MainActivity extends AppCompatActivity {
         if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
             Uri uri = intent.getData();
             String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.US) : "";
-            String urlStr = uri.toString();
             if ("http".equals(scheme) || "https".equals(scheme)) {
-                if (YoutubeRepository.extractVideoId(urlStr) != null) {
-                    openYoutubeMusicDialog(urlStr);
-                }
                 return;
             }
             if ("file".equals(scheme)) {
@@ -2422,11 +2405,6 @@ public class MainActivity extends AppCompatActivity {
                     });
                 }
             });
-        } else if (Intent.ACTION_SEND.equals(action)) {
-            String sharedText = intent.getStringExtra(Intent.EXTRA_TEXT);
-            if (sharedText != null && sharedText.length() <= 4096 && YoutubeRepository.extractVideoId(sharedText) != null) {
-                openYoutubeMusicDialog(sharedText);
-            }
         }
     }
 
@@ -2442,17 +2420,6 @@ public class MainActivity extends AppCompatActivity {
             }
             return true;
         }
-    }
-
-    private void openYoutubeMusicDialog(String initialUrlOrQuery) {
-        if (youtubeMusicDialog == null) {
-            youtubeMusicDialog = new YoutubeMusicDialog(this, youtubeRepository, () -> {
-                if (mediaController != null && (mediaController.isPlaying() || mediaController.getPlayWhenReady())) {
-                    pausePlaybackImmediate();
-                }
-            });
-        }
-        youtubeMusicDialog.show(initialUrlOrQuery);
     }
 
     private void refreshLibrary() {
@@ -3691,13 +3658,6 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
-        View btnYoutubeSheet = sheetView.findViewById(R.id.sheet_btn_youtube_music);
-        if (btnYoutubeSheet != null) {
-            btnYoutubeSheet.setOnClickListener(v -> {
-                dialog.dismiss();
-                openYoutubeMusicDialog(null);
-            });
-        }
         View btnProAnalysisSheet = sheetView.findViewById(R.id.sheet_btn_pro_analysis);
         if (btnProAnalysisSheet != null) {
             btnProAnalysisSheet.setOnClickListener(v -> {
@@ -5099,10 +5059,6 @@ public class MainActivity extends AppCompatActivity {
         if (sleepFadeAnimator != null) {
             sleepFadeAnimator.cancel();
             sleepFadeAnimator = null;
-        }
-        if (youtubeMusicDialog != null) {
-            youtubeMusicDialog.dismiss();
-            youtubeMusicDialog = null;
         }
         if (activeLyricsDialog != null && activeLyricsDialog.isShowing()) {
             activeLyricsDialog.dismiss();

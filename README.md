@@ -4,7 +4,7 @@
 
 PowerMusic is an Android music player (Java/Kotlin, Media3/ExoPlayer) built around a professional DSP engine and a unified measurement system. Instead of decorative meters and inflated values, it measures the actual post-DSP, post-limiter signal once and distributes that single measurement to every theme and mode — so the same song with the same settings reads identically everywhere.
 
-- **Current version:** 6.2.19 (versionCode 81)
+- **Current version:** 6.2.24 (versionCode 86)
 - **Package:** `com.powermusic.remix`
 - **minSdk:** 24 · **targetSdk:** 36 · **compileSdk:** 36
 - **Languages:** Arabic (full RTL) and English (LTR), switchable in-app with no mixed-language lines
@@ -52,7 +52,7 @@ Full equations, references, measurement points, uncertainties, and numerical ver
 
 ## Player and interface
 
-- Media3/ExoPlayer playback with media session, foreground service, playlists, library, lyrics, listening statistics, home-screen widget, and YouTube support.
+- Media3/ExoPlayer playback with media session, foreground service, playlists, library, lyrics, listening statistics, home-screen widget. Fully offline: no Internet permission.
 - Many visual themes (neon, retro vinyl, liquid glass, industrial console, studio rack, NeuroBass Lab, Pro Analysis dashboard) — all reading the same unified measurement, with warm backlit needle VU meters and compressor displays that glow up on playback and fade on stop like real filament lamps.
 - 32-band spectrum analyzer, sub-bass meter, compressor with gate/de-noise, multi-band EQ, and per-channel gain.
 - Resource-conscious: one shared measurement instead of per-theme recalculation, a unified 60 fps frame loop that stops when hidden, no allocations in `onDraw` or in the audio path.
@@ -98,5 +98,5 @@ No license has been chosen yet. Until a `LICENSE` file is added, all rights are 
 - صف **OUTPUT**: قدرة رقمية مقاسة مرسلة فعليًا، صوت النظام، SPL تقديري بمرجع معلن موسوم [EST] أو [CAL] بعد المعايرة، شدة صوتية فيزيائية W/m²، ضغط صوتي Pa، وطاقة جلسة متراكمة J/m².
 - سقف True Peak لا يمكن تعطيله ولا تجاوزه مهما تراكمت التعزيزات: ‎-1.0 dBTP عمومًا، وحسب ترميز Bluetooth — منها **AAC عند ‎-1.8 dBTP**.
 - لمبات سلامة أخضر/أصفر/أحمر لونها مصنّف من الرقم المطبوع نفسه فلا يتناقضان أبدًا، ودعم كامل للعربية (RTL) والإنجليزية (LTR) دون تداخل.
-- الإصدار الحالي **6.2.19** ‏(versionCode 81). البناء بـAndroid Studio أو على الهاتف في CodeAssist: `assembleDebug` للتجربة و`assembleRelease` للإصدار الموقّع.
+- الإصدار الحالي **6.2.24** ‏(versionCode 86). البناء بـAndroid Studio أو على الهاتف في CodeAssist: `assembleDebug` للتجربة و`assembleRelease` للإصدار الموقّع.
 - التوثيق الكامل: [المرجع العلمي](SCIENCE_REFERENCE_AR.md) و[تقرير الإصلاحات والإصدارات](FIX_REPORT_AR.md).

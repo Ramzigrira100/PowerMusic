@@ -363,20 +363,6 @@
     <string name="toast_master_bypass_off">DSP الاستوديو مباشر</string>
     <string name="fx_auto_resume">استئناف المقاطع من حيث توقفت</string>
     <string name="toast_resumed_track">تم الاستئناف من %s</string>
-    <string name="btn_youtube_music">تشغيل من يوتيوب</string>
-    <string name="cd_youtube_music">فتح وحدة يوتيوب ميوزيك</string>
-    <string name="yt_deck_title">وحدة يوتيوب ميوزيك</string>
-    <string name="yt_deck_subtitle">بث وقائمة يوتيوب الرسمية المضمّنة</string>
-    <string name="yt_tab_player">المشغّل</string>
-    <string name="yt_tab_browse">بحث يوتيوب</string>
-    <string name="yt_input_hint">الصق رابط/معرّف يوتيوب أو ابحث عن أغنية…</string>
-    <string name="yt_btn_go">اذهب</string>
-    <string name="yt_empty_player_hint">الصق أي رابط يوتيوب ميوزيك أعلاه أو انقر بحث يوتيوب للتصفح والتشغيل</string>
-    <string name="yt_ready_status">مشغّل يوتيوب الرسمي المضمّن</string>
-    <string name="yt_queue_title">قائمة يوتيوب المحفوظة</string>
-    <string name="yt_queue_empty">لا مقاطع يوتيوب محفوظة بعد. الصق رابطًا أو ابحث أعلاه.</string>
-    <string name="yt_resuming_at">استئناف %s</string>
-    <string name="yt_embed_error">لا يمكن تضمين الفيديو (رمز %d). جرّب مقطعًا آخر.</string>
     <!-- 6.2.3: اللغة، المناطق، لحظي/محتجز، الحجب، الجرعة -->
     <string name="settings_language_title">اللغة</string>
     <string name="settings_language_subtitle">لغة الواجهة</string>
