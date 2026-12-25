@@ -56,7 +56,7 @@ public class NeonEqualizerView extends View {
     private int activeTouchBand = -1;
     private float density = 1f;
     private boolean eqEnabled = true;
-    private UiStyleMode themeSkin = UiStyleMode.NEON_COSMIC;
+    private UiStyleMode themeSkin = UiStyleMode.NEON_WAVE_V2;
 
     private int colorLow = 0xFF22D3EE;
     private int colorMid = 0xFFA855F7;
@@ -182,7 +182,7 @@ public class NeonEqualizerView extends View {
     }
 
     public void setThemeSkin(@Nullable UiStyleMode mode) {
-        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (this.themeSkin == safe) return;
         this.themeSkin = safe;
         if (isShown()) invalidate();
@@ -316,7 +316,7 @@ public class NeonEqualizerView extends View {
             dbPaint.setColor(activeTouchBand == i ? Color.WHITE : (eqEnabled ? blendColor(color, Color.WHITE, 0.35f) : 0xFF94A3B8));
             canvas.drawText(dbText, cx, 14.5f * density, dbPaint);
 
-            // 1. Background rail (recessed 3D studio channel in NEON_COSMIC)
+            // 1. Background rail (recessed 3D studio channel)
             if (neon3d) {
                 float slotHalf = trackWidth * 0.85f;
                 trackBgPaint.setColor(0x99060914);

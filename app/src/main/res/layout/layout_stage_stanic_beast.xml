@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/stanic_beast_stage"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_stanic_chassis"
+    android:orientation="vertical"
+    android:padding="8dp"
+    android:visibility="gone">
+
+    <!-- Top Matrix Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="6dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="STANIC//BEAST"
+            android:textColor="#FF2EE6D6"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/stanic_track_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textColor="#FFF8FAFC"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/stanic_sr_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_stanic_btn_cyan"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="2dp"
+            android:text="44.1kHz"
+            android:textColor="#FF2EE6D6"
+            android:textSize="8.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Centerpiece Concentric Ring Matrix with Real Live BPM + Key + Progress Arm -->
+    <com.powermusic.ui.views.StanicConcentricRingView
+        android:id="@+id/stanic_concentric_ring"
+        android:layout_width="match_parent"
+        android:layout_height="196dp" />
+
+    <!-- 8 Real Vertical EQ Band Faders (colored strips mirroring STANIC channels) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="112dp"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_stanic_channel"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/stanic_db_0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FF38BDF8" android:textSize="7.5sp" android:textStyle="bold" />
+            <com.powermusic.ui.views.VerticalHardwareFaderView android:id="@+id/stanic_fader_0" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="31" android:textColor="#FF38BDF8" android:textSize="7.5sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/stanic_db_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FF60A5FA" android:textSize="7.5sp" android:textStyle="bold" />
+            <com.powermusic.ui.views.VerticalHardwareFaderView android:id="@+id/stanic_fader_1" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="62" android:textColor="#FF60A5FA" android:textSize="7.5sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/stanic_db_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FFA855F7" android:textSize="7.5sp" android:textStyle="bold" />
+            <com.powermusic.ui.views.VerticalHardwareFaderView android:id="@+id/stanic_fader_2" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="125" android:textColor="#FFA855F7" android:textSize="7.5sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/stanic_db_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FFC084FC" android:textSize="7.5sp" android:textStyle="bold" />
+            <com.powermusic.ui.views.VerticalHardwareFaderView android:id="@+id/stanic_fader_3" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="250" android:textColor="#FFC084FC" android:textSize="7.5sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/stanic_db_4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FFE879F9" android:textSize="7.5sp" android:textStyle="bold" />
+            <com.powermusic.ui.views.VerticalHardwareFaderView android:id="@+id/stanic_fader_4" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="500" android:textColor="#FFE879F9" android:textSize="7.5sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/stanic_db_5" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FFEAB308" android:textSize="7.5sp" android:textStyle="bold" />
+            <com.powermusic.ui.views.VerticalHardwareFaderView android:id="@+id/stanic_fader_5" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1k" android:textColor="#FFEAB308" android:textSize="7.5sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/stanic_db_6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FF2EE6D6" android:textSize="7.5sp" android:textStyle="bold" />
+            <com.powermusic.ui.views.VerticalHardwareFaderView android:id="@+id/stanic_fader_6" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="4k" android:textColor="#FF2EE6D6" android:textSize="7.5sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/stanic_db_7" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#FF4ADE80" android:textSize="7.5sp" android:textStyle="bold" />
+            <com.powermusic.ui.views.VerticalHardwareFaderView android:id="@+id/stanic_fader_7" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="16k" android:textColor="#FF4ADE80" android:textSize="7.5sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Bottom SAMPLE EDITOR Live Cyan Waveform Strip -->
+    <com.powermusic.ui.views.StanicWaveformBarView
+        android:id="@+id/stanic_waveform_bar"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_stanic_channel" />
+
+    <!-- Bottom Quick Controls -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/stanic_btn_eq" android:layout_width="0dp" android:layout_height="26dp" android:layout_weight="1" android:background="@drawable/bg_stanic_btn_green" android:clickable="true" android:focusable="true" android:gravity="center" android:text="EQ ON" android:textColor="#FF4ADE80" android:textSize="8.5sp" android:textStyle="bold" />
+        <TextView android:id="@+id/stanic_btn_tube" android:layout_width="0dp" android:layout_height="26dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="@drawable/bg_stanic_btn_off" android:clickable="true" android:focusable="true" android:gravity="center" android:text="TUBE" android:textColor="#FFCBD5E1" android:textSize="8.5sp" android:textStyle="bold" />
+        <TextView android:id="@+id/stanic_btn_antimask" android:layout_width="0dp" android:layout_height="26dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="@drawable/bg_stanic_btn_off" android:clickable="true" android:focusable="true" android:gravity="center" android:text="DE-MASK" android:textColor="#FFCBD5E1" android:textSize="8.5sp" android:textStyle="bold" />
+        <TextView android:id="@+id/stanic_btn_autogain" android:layout_width="0dp" android:layout_height="26dp" android:layout_marginStart="4dp" android:layout_weight="1" android:background="@drawable/bg_stanic_btn_off" android:clickable="true" android:focusable="true" android:gravity="center" android:text="AUTO GAIN" android:textColor="#FFCBD5E1" android:textSize="8.5sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Seek Bar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/stanic_elapsed_time" android:layout_width="38dp" android:layout_height="wrap_content" android:text="0:00" android:textColor="#FF2EE6D6" android:textSize="10sp" android:textStyle="bold" />
+        <SeekBar android:id="@+id/stanic_seek_bar" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:progressDrawable="@drawable/seekbar_stanic_progress" android:thumb="@drawable/seekbar_stanic_thumb" />
+        <TextView android:id="@+id/stanic_total_time" android:layout_width="38dp" android:layout_height="wrap_content" android:gravity="end" android:text="0:00" android:textColor="#FF94A3B8" android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- Transport Row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageButton android:id="@+id/stanic_btn_shuffle" android:layout_width="36dp" android:layout_height="36dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/cd_shuffle" android:padding="8dp" android:src="@drawable/ic_shuffle" android:tint="#FF94A3B8" />
+        <ImageButton android:id="@+id/stanic_btn_prev" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginStart="8dp" android:background="@drawable/bg_stanic_btn_off" android:contentDescription="@string/cd_previous" android:padding="10dp" android:src="@drawable/ic_skip_previous" android:tint="#FF2EE6D6" />
+        <ImageButton android:id="@+id/stanic_btn_play_pause" android:layout_width="52dp" android:layout_height="52dp" android:layout_marginHorizontal="14dp" android:background="@drawable/bg_stanic_btn_cyan" android:contentDescription="@string/cd_play_pause" android:padding="12dp" android:src="@drawable/ic_play" android:tint="#FF2EE6D6" />
+        <ImageButton android:id="@+id/stanic_btn_next" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginEnd="8dp" android:background="@drawable/bg_stanic_btn_off" android:contentDescription="@string/cd_next" android:padding="10dp" android:src="@drawable/ic_skip_next" android:tint="#FF2EE6D6" />
+        <ImageButton android:id="@+id/stanic_btn_repeat" android:layout_width="36dp" android:layout_height="36dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/cd_repeat" android:padding="8dp" android:src="@drawable/ic_repeat" android:tint="#FF94A3B8" />
+        <ImageButton android:id="@+id/stanic_btn_more" android:layout_width="36dp" android:layout_height="36dp" android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/cd_more_options" android:padding="8dp" android:src="@drawable/ic_more_horiz" android:tint="#FF2EE6D6" />
+    </LinearLayout>
+</LinearLayout>

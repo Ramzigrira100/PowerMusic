@@ -19,143 +19,64 @@ public final class DynamicThemeRenderer {
 
     private DynamicThemeRenderer() {}
 
-    public static void applyCosmicCanvas(View target, NeonPalette palette, float density) {
-        applyCosmicCanvas(target, palette, density, UiStyleMode.NEON_COSMIC);
+    // Panel opacity (20..100%): alpha applied to card/panel backgrounds
+    // only, so the skin wallpaper shows through. Text and buttons are
+    // never faded. Persisted via UiStylePreferences; cached here so any
+    // caller (controller or MainActivity) gets the same value.
+    private static int panelOpacityPercent = 100;
+    private static boolean panelOpacityLoaded = false;
+
+    public static void setPanelOpacityPercent(int percent) {
+        panelOpacityPercent = Math.max(20, Math.min(100, percent));
+        panelOpacityLoaded = true;
     }
 
+    public static int getPanelOpacityPercent(@Nullable Context context) {
+        if (!panelOpacityLoaded && context != null) {
+            panelOpacityPercent = new UiStylePreferences(context).getPanelOpacityPercent();
+            panelOpacityLoaded = true;
+        }
+        return panelOpacityPercent;
+    }
+
+    /** 0..255 background alpha for the current panel opacity. */
+    public static int panelAlpha(@Nullable Context context) {
+        return Math.round(getPanelOpacityPercent(context) * 255f / 100f);
+    }
+
+    private static void applyPanelAlpha(View view) {
+        if (view == null || view.getBackground() == null) return;
+        Drawable bg = view.getBackground().mutate();
+        if (bg != view.getBackground()) view.setBackground(bg);
+        bg.setAlpha(panelAlpha(view.getContext()));
+    }
+
+    public static void applyCosmicCanvas(View target, NeonPalette palette, float density) {
+        applyCosmicCanvas(target, palette, density, UiStyleMode.NEON_WAVE_V2);
+    }
+
+    /**
+     * The skin wallpaper (skin_wallpaper_bg + scrim) sits behind the
+     * scroll root in every style, dark ones included. The canvas must
+     * therefore stay transparent: an opaque palette gradient here would
+     * hide the wallpaper completely, whoever calls this. Palette tint
+     * comes from the wallpaper scrim and the cards, not from an opaque
+     * root background.
+     */
     public static void applyCosmicCanvas(
             View target,
             NeonPalette palette,
             float density,
             @Nullable UiStyleMode mode) {
-        if (target == null || palette == null) return;
-        UiStyleMode safeMode = mode != null ? mode : UiStyleMode.NEON_COSMIC;
-
-        if (safeMode == UiStyleMode.DARK_MINIMAL) {
-            target.setTag(com.powermusic.R.id.root_scroll, null);
-            target.setBackgroundColor(Color.BLACK);
-            return;
+        if (target == null) return;
+        target.setTag(com.powermusic.R.id.root_scroll, null);
+        if (target.getBackground() != null) {
+            target.setBackgroundColor(Color.TRANSPARENT);
         }
-
-        if (safeMode == UiStyleMode.AMBER_EMBER
-                || safeMode == UiStyleMode.MAGENTA_BIG_KNOB
-                || safeMode == UiStyleMode.MAGMA_TUBE_RACK) {
-            Object existing = target.getTag(com.powermusic.R.id.root_scroll);
-            if (existing instanceof LayerDrawable
-                    && ((LayerDrawable) existing).getNumberOfLayers() == 2
-                    && target.getBackground() == existing) {
-                return;
-            }
-            int[] baseColors;
-            int[] glowColors;
-            if (safeMode == UiStyleMode.AMBER_EMBER) {
-                baseColors = new int[]{0xFF0E1014, 0xFF14181F, 0xFF0B0D10};
-                glowColors = new int[]{0x28FF6A1A, 0x00FF6A1A};
-            } else if (safeMode == UiStyleMode.MAGENTA_BIG_KNOB) {
-                baseColors = new int[]{0xFF18161C, 0xFF211C25, 0xFF121016};
-                glowColors = new int[]{0x26E62EE6, 0x00E62EE6};
-            } else {
-                baseColors = new int[]{0xFF0D1118, 0xFF121722, 0xFF090C12};
-                glowColors = new int[]{0x22FF7A2F, 0x00FF7A2F};
-            }
-            GradientDrawable base = new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM, baseColors);
-            base.setDither(true);
-            GradientDrawable ambientGlow = new GradientDrawable();
-            ambientGlow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-            ambientGlow.setGradientCenter(0.50f, 0.22f);
-            ambientGlow.setGradientRadius(360f * density);
-            ambientGlow.setColors(glowColors);
-            ambientGlow.setDither(true);
-            LayerDrawable deckLayer = new LayerDrawable(new Drawable[]{base, ambientGlow});
-            target.setTag(com.powermusic.R.id.root_scroll, deckLayer);
-            target.setBackground(deckLayer);
-            return;
-        }
-
-        if (safeMode == UiStyleMode.NEON_WAVE_V2) {
-            LayerDrawable v2Layer;
-            if (target.getTag(com.powermusic.R.id.root_scroll) instanceof LayerDrawable
-                    && ((LayerDrawable) target.getTag(com.powermusic.R.id.root_scroll)).getNumberOfLayers() == 3) {
-                v2Layer = (LayerDrawable) target.getTag(com.powermusic.R.id.root_scroll);
-            } else {
-                GradientDrawable base = new GradientDrawable();
-                base.setColor(0xFF05060B);
-
-                GradientDrawable glowTopRight = new GradientDrawable();
-                glowTopRight.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-                glowTopRight.setGradientCenter(0.95f, 0.04f);
-                glowTopRight.setGradientRadius(360f * density);
-                glowTopRight.setDither(true);
-
-                GradientDrawable glowMidLeft = new GradientDrawable();
-                glowMidLeft.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-                glowMidLeft.setGradientCenter(0.04f, 0.42f);
-                glowMidLeft.setGradientRadius(350f * density);
-                glowMidLeft.setDither(true);
-
-                v2Layer = new LayerDrawable(new Drawable[]{base, glowTopRight, glowMidLeft});
-                target.setTag(com.powermusic.R.id.root_scroll, v2Layer);
-                target.setBackground(v2Layer);
-            }
-            ((GradientDrawable) v2Layer.getDrawable(0)).setColor(0xFF05060B);
-            GradientDrawable gTopRight = (GradientDrawable) v2Layer.getDrawable(1);
-            gTopRight.setGradientCenter(0.95f, 0.04f);
-            gTopRight.setColors(new int[]{0x389B6BFF, 0x009B6BFF});
-            GradientDrawable gMidLeft = (GradientDrawable) v2Layer.getDrawable(2);
-            gMidLeft.setGradientCenter(0.04f, 0.42f);
-            gMidLeft.setColors(new int[]{0x2435E0FF, 0x0035E0FF});
-            return;
-        }
-
-        LayerDrawable layer;
-        if (target.getTag(com.powermusic.R.id.root_scroll) instanceof LayerDrawable
-                && ((LayerDrawable) target.getTag(com.powermusic.R.id.root_scroll)).getNumberOfLayers() == 3) {
-            layer = (LayerDrawable) target.getTag(com.powermusic.R.id.root_scroll);
-        } else {
-            GradientDrawable base = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    new int[]{palette.canvasStart, palette.canvasCenter, palette.canvasEnd});
-            base.setDither(true);
-
-            GradientDrawable glowTopLeft = new GradientDrawable();
-            glowTopLeft.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-            glowTopLeft.setGradientCenter(0.18f, 0.18f);
-            glowTopLeft.setGradientRadius(360f * density);
-            glowTopLeft.setDither(true);
-
-            GradientDrawable glowBottomRight = new GradientDrawable();
-            glowBottomRight.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-            glowBottomRight.setGradientCenter(0.88f, 0.78f);
-            glowBottomRight.setGradientRadius(340f * density);
-            glowBottomRight.setDither(true);
-
-            layer = new LayerDrawable(new Drawable[]{base, glowTopLeft, glowBottomRight});
-            target.setTag(com.powermusic.R.id.root_scroll, layer);
-            target.setBackground(layer);
-        }
-
-        GradientDrawable base = (GradientDrawable) layer.getDrawable(0);
-        base.setColors(new int[]{palette.canvasStart, palette.canvasCenter, palette.canvasEnd});
-
-        int topAlpha = safeMode == UiStyleMode.POWER_3D ? 0x22 : 0x38;
-        int botAlpha = safeMode == UiStyleMode.POWER_3D ? 0x1C : 0x26;
-
-        GradientDrawable glowTopLeft = (GradientDrawable) layer.getDrawable(1);
-        glowTopLeft.setColors(new int[]{
-                NeonPalette.withAlpha(palette.primaryNeon, topAlpha),
-                NeonPalette.withAlpha(palette.primaryNeon, 0x00)
-        });
-
-        GradientDrawable glowBottomRight = (GradientDrawable) layer.getDrawable(2);
-        glowBottomRight.setColors(new int[]{
-                NeonPalette.withAlpha(palette.secondaryNeon, botAlpha),
-                NeonPalette.withAlpha(palette.secondaryNeon, 0x00)
-        });
     }
 
     public static void applyHeroCard(View card, NeonPalette palette, float density) {
-        applyHeroCard(card, palette, density, UiStyleMode.NEON_COSMIC);
+        applyHeroCard(card, palette, density, UiStyleMode.NEON_WAVE_V2);
     }
 
     public static void applyHeroCard(
@@ -164,7 +85,7 @@ public final class DynamicThemeRenderer {
             float density,
             @Nullable UiStyleMode mode) {
         if (card == null || palette == null) return;
-        UiStyleMode safeMode = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safeMode = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
 
         LayerDrawable layer;
         if (card.getTag() instanceof LayerDrawable && ((LayerDrawable) card.getTag()).getNumberOfLayers() >= 2) {
@@ -195,6 +116,7 @@ public final class DynamicThemeRenderer {
             card.setTag(layer);
             card.setBackground(layer);
         }
+        if (card.getBackground() != layer) card.setBackground(layer);
 
         GradientDrawable border = (GradientDrawable) layer.getDrawable(0);
         GradientDrawable fill = (GradientDrawable) layer.getDrawable(1);
@@ -258,10 +180,11 @@ public final class DynamicThemeRenderer {
                 topSpecular.setAlpha(255);
             }
         }
+        applyPanelAlpha(card);
     }
 
     public static void applySubCard(View card, NeonPalette palette, float density) {
-        applySubCard(card, palette, density, UiStyleMode.NEON_COSMIC);
+        applySubCard(card, palette, density, UiStyleMode.NEON_WAVE_V2);
     }
 
     public static void applySubCard(
@@ -270,30 +193,30 @@ public final class DynamicThemeRenderer {
             float density,
             @Nullable UiStyleMode mode) {
         if (card == null || palette == null) return;
-        UiStyleMode safeMode = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safeMode = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
 
         if (safeMode == UiStyleMode.AMBER_EMBER) {
-            if (card.getTag() == Boolean.TRUE && card.getBackground() != null) {
-                return;
+            if (!safeMode.name().equals(card.getTag()) || card.getBackground() == null) {
+                card.setTag(safeMode.name());
+                card.setBackground(HardwareFaceplateDrawables.createAmberChassisPlate(density));
             }
-            card.setTag(Boolean.TRUE);
-            card.setBackground(HardwareFaceplateDrawables.createAmberChassisPlate(density));
+            applyPanelAlpha(card);
             return;
         }
         if (safeMode == UiStyleMode.MAGENTA_BIG_KNOB) {
-            if (card.getTag() == Boolean.TRUE && card.getBackground() != null) {
-                return;
+            if (!safeMode.name().equals(card.getTag()) || card.getBackground() == null) {
+                card.setTag(safeMode.name());
+                card.setBackground(HardwareFaceplateDrawables.createWovenGraphitePlate(density));
             }
-            card.setTag(Boolean.TRUE);
-            card.setBackground(HardwareFaceplateDrawables.createWovenGraphitePlate(density));
+            applyPanelAlpha(card);
             return;
         }
         if (safeMode == UiStyleMode.MAGMA_TUBE_RACK) {
-            if (card.getTag() == Boolean.TRUE && card.getBackground() != null) {
-                return;
+            if (!safeMode.name().equals(card.getTag()) || card.getBackground() == null) {
+                card.setTag(safeMode.name());
+                card.setBackground(HardwareFaceplateDrawables.createBrushedMagmaSteelPlate(density));
             }
-            card.setTag(Boolean.TRUE);
-            card.setBackground(HardwareFaceplateDrawables.createBrushedMagmaSteelPlate(density));
+            applyPanelAlpha(card);
             return;
         }
 
@@ -363,6 +286,8 @@ public final class DynamicThemeRenderer {
                                 ? new int[]{0x28FFFFFF, 0x00000000}
                                 : new int[]{0x1EBAE6FD, 0x00000000});
             }
+            if (card.getBackground() != layer) card.setBackground(layer);
+            applyPanelAlpha(card);
             return;
         }
 
@@ -386,10 +311,12 @@ public final class DynamicThemeRenderer {
             bg.setColor(palette.subCardFill);
             bg.setStroke(Math.max(1, Math.round(1.2f * density)), palette.subCardStroke);
         }
+        if (card.getBackground() != bg) card.setBackground(bg);
+        applyPanelAlpha(card);
     }
 
     public static void applyPlayButton(ImageButton button, NeonPalette palette, float density) {
-        applyPlayButton(button, palette, density, UiStyleMode.NEON_COSMIC);
+        applyPlayButton(button, palette, density, UiStyleMode.NEON_WAVE_V2);
     }
 
     public static void applyPlayButton(
@@ -398,7 +325,7 @@ public final class DynamicThemeRenderer {
             float density,
             @Nullable UiStyleMode mode) {
         if (button == null || palette == null) return;
-        UiStyleMode safeMode = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safeMode = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
 
         LayerDrawable layer;
         if (button.getTag() instanceof LayerDrawable) {

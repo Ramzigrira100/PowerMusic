@@ -95,6 +95,10 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
     public static final String VERDICT_PURE_LOSSLESS = "PURE LOSSLESS";
     public static final String VERDICT_CRISP_320K = "CRISP 320K";
     public static final String VERDICT_UPSCALED_FAKE = "UPSCALED / CUTOFF";
+    /** HF energy extends high, but container is lossy/unknown: never "PURE". */
+    public static final String VERDICT_HF_EXTENDED_EST = "HF EXTENDED EST";
+    /** Known lossy container with an HF cutoff signature (EST). */
+    public static final String VERDICT_LOSSY_CUTOFF_EST = "LOSSY / CUTOFF EST";
 
     public interface UnifiedTapListener {
         void onUnifiedFormat(int sampleRateHz, int channelCount, int encoding, int bitDepth);
@@ -220,15 +224,17 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         public float subBassShare = 0f;
         /** Two-band bass centroid estimate (Hz): (35*P_sub + 85*P_60-120)/P_bass. */
         public float bassCentroidHz = 0f;
-        public int sampleRateHz = 44100;
-        public int bitDepth = 24;
+        /** 0 = unknown until a real PCM format is configured. */
+        public int sampleRateHz = 0;
+        public int bitDepth = 0;
         public float dominantFreqHz = 0f;
         public String dominantNoteName = "--";
         public float liveBpm = 0.0f;
         public String detectedKeyLabel = "--";
         public String detectedCamelot = "--";
         public float nyquistExtensionRatio = 0f;
-        public int estimatedCutoffHz = 16000;
+        /** 0 = unknown (silence / insufficient HF probe); never invented. */
+        public int estimatedCutoffHz = 0;
         public String losslessVerdict = VERDICT_ANALYZING;
         public long captureUptimeMs;
         public long playAtUptimeMs;
@@ -400,13 +406,14 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
     private int probeRefBin = 120;
     private int probe16Bin = 376;
     private int probe19Bin = 446;
-    private float smoothHf16Ratio = 0f;
-    private float smoothHf19Ratio = 0f;
-    private int hfProbeSampleCount = 0;
+    private volatile float smoothHf16Ratio = 0f;
+    private volatile float smoothHf19Ratio = 0f;
+    private volatile int hfProbeSampleCount = 0;
 
-    private volatile int sampleRateHz = 44100;
-    private volatile int channelCount = 2;
-    private volatile int pcmEncoding = C.ENCODING_PCM_16BIT;
+    /** 0 = unknown until flush() configures a real PCM format. */
+    private volatile int sampleRateHz = 0;
+    private volatile int channelCount = 0;
+    private volatile int pcmEncoding = 0;
     private int cachedCoeffRate = -1;
     private long lastEnqueuedCaptureMs = 0L;
     private volatile long totalBufferCount = 0L;
@@ -515,20 +522,27 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         return sampleRateHz;
     }
 
+    /** Bits per sample of the configured PCM, 0 = unknown/not configured. */
     public int getBitDepth() {
         switch (pcmEncoding) {
             case C.ENCODING_PCM_8BIT:
                 return 8;
             case C.ENCODING_PCM_16BIT:
                 return 16;
+            case C.ENCODING_PCM_24BIT:
+                return 24;
             case C.ENCODING_PCM_32BIT:
             case C.ENCODING_PCM_FLOAT:
                 return 32;
-            case C.ENCODING_PCM_24BIT:
             default:
-                return 24;
+                return 0;
         }
     }
+
+    /** Smoothed measured HF probe ratios (0 until probed on real signal). */
+    public float getSmoothHf16Ratio() { return smoothHf16Ratio; }
+    public float getSmoothHf19Ratio() { return smoothHf19Ratio; }
+    public int getHfProbeSampleCount() { return hfProbeSampleCount; }
 
     public void setCaptureEnabled(boolean enabled) {
         this.captureEnabled = enabled;
@@ -848,14 +862,16 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
 
     @Override
     public synchronized void flush(int sampleRateHz, int channelCount, int encoding) {
-        this.sampleRateHz = sampleRateHz > 0 ? sampleRateHz : 44100;
-        this.channelCount = Math.max(1, channelCount);
+        this.sampleRateHz = Math.max(0, sampleRateHz);
+        this.channelCount = Math.max(0, channelCount);
         this.pcmEncoding = encoding;
-        if (this.sampleRateHz != cachedCoeffRate) {
+        if (this.sampleRateHz > 0 && this.sampleRateHz != cachedCoeffRate) {
             updateFrequencyMapping(this.sampleRateHz);
         }
-        updateKWeightingCoefficients(this.sampleRateHz);
-        updateBassTypeCoefficients(this.sampleRateHz);
+        if (this.sampleRateHz > 0) {
+            updateKWeightingCoefficients(this.sampleRateHz);
+            updateBassTypeCoefficients(this.sampleRateHz);
+        }
         clear();
         UnifiedTapListener tapListener = this.unifiedTapListener;
         if (tapListener != null) {
@@ -869,7 +885,7 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
             return;
         }
         int bytesPerSample = getBytesPerSample(pcmEncoding);
-        if (bytesPerSample <= 0) {
+        if (bytesPerSample <= 0 || channelCount <= 0) {
             return;
         }
         int frameBytes = bytesPerSample * channelCount;
@@ -1235,6 +1251,9 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
                 float freq = ((peakFftBin + deltaBin) * sr) / (float) FFT_SAMPLE_COUNT;
                 lastDomFreqHz = freq;
                 lastDomNoteName = freqToNoteName(freq);
+            } else {
+                lastDomFreqHz = 0f;
+                lastDomNoteName = "--";
             }
 
             // 2. BASS (20-120 Hz): mean-channel Parseval power (not mid, so out-of-phase
@@ -1314,10 +1333,31 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
             }
             int bassType = bassTypeDisplayed;
 
-            updateBpmTracker(combinedBassNorm, now);
-            updateChromaAnd10BandProfile(scratchBars);
+            if (signalActive) {
+                updateBpmTracker(combinedBassNorm, now);
+                updateChromaAnd10BandProfile(scratchBars);
+            } else {
+                // Silence: BPM/Key/dominant are zero/unknown, never the last
+                // values held over from earlier music. Chroma/beat history
+                // is cleared so the next signal re-detects from scratch.
+                smoothedBpm = 0.0f;
+                beatIntervalCount = 0;
+                beatIntervalIdx = 0;
+                lastBeatOnsetMs = 0L;
+                currentKeyLabel = "--";
+                currentCamelot = "--";
+                java.util.Arrays.fill(chromaAccum, 0f);
+                lastDomFreqHz = 0f;
+                lastDomNoteName = "--";
+                // Keep the 10-band profile decaying honestly via scratchBars.
+                updateChromaAnd10BandProfile(scratchBars);
+                currentKeyLabel = "--";
+                currentCamelot = "--";
+                java.util.Arrays.fill(chromaAccum, 0f);
+            }
 
-            if (meanPower > 1e-4 && sr >= 36000) {
+            boolean hfProbeFresh = false;
+            if (signalActive && rmsDbfsShort > -60f && sr >= 36000) {
                 float refMag = maxBinWindow(fftMagMid, probeRefBin);
                 float mag16 = maxBinWindow(fftMagMid, probe16Bin);
                 float mag19 = maxBinWindow(fftMagMid, probe19Bin);
@@ -1328,11 +1368,26 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
                     smoothHf16Ratio += (r16 - smoothHf16Ratio) * alpha;
                     smoothHf19Ratio += (r19 - smoothHf19Ratio) * alpha;
                     hfProbeSampleCount++;
+                    hfProbeFresh = true;
                 }
             }
-            float nyquistScore = Math.max(0f, Math.min(1f, smoothHf16Ratio * 0.65f + smoothHf19Ratio * 1.15f));
-            int estCutoff = estimateCutoffFrequencyHz(sr, smoothHf16Ratio, smoothHf19Ratio);
-            String verdict = hfProbeSampleCount >= 4
+            if (!signalActive) {
+                // Silence invalidates the HF audit: no cutoff/verdict may be
+                // reported from stale ratios or invented defaults.
+                smoothHf16Ratio = 0f;
+                smoothHf19Ratio = 0f;
+                hfProbeSampleCount = 0;
+            }
+            boolean hfKnown = hfProbeFresh && hfProbeSampleCount >= 4;
+            float nyquistScore = hfKnown
+                    ? Math.max(0f, Math.min(1f, smoothHf16Ratio * 0.65f + smoothHf19Ratio * 1.15f))
+                    : 0f;
+            int estCutoff = hfKnown
+                    ? estimateCutoffFrequencyHz(sr, smoothHf16Ratio, smoothHf19Ratio) : 0;
+            // Format is unknown at the tap (decoded PCM): this verdict can
+            // never claim PURE LOSSLESS. AudioFxEngine re-evaluates with the
+            // track's real container format.
+            String verdict = hfKnown
                     ? analyzeLosslessVerdict(sr, snap.bitDepth, null, 0, smoothHf16Ratio, smoothHf19Ratio)
                     : VERDICT_ANALYZING;
 
@@ -1489,7 +1544,9 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         if (hf16Ratio >= 0.06f) {
             return Math.min(maxNyquist, 16200 + Math.round(hf16Ratio * 12000f));
         }
-        return Math.min(maxNyquist, 15200);
+        // Below the 16 kHz probe the two probe points cannot locate the
+        // cutoff; report unknown (0) instead of an invented ~15.2 kHz.
+        return 0;
     }
 
     public static String analyzeLosslessVerdict(
@@ -1501,23 +1558,41 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
             float hf19Ratio) {
         String fmt = format != null ? format.toUpperCase(java.util.Locale.US) : "";
         boolean losslessContainer = fmt.contains("FLAC") || fmt.contains("WAV")
-                || fmt.contains("ALAC") || fmt.contains("AIFF") || fmt.contains("DSD");
+                || fmt.contains("ALAC") || fmt.contains("AIFF") || fmt.contains("AIF")
+                || fmt.contains("DSD") || fmt.contains("DSF") || fmt.contains("DFF")
+                || fmt.contains("APE") || fmt.contains("WV") || fmt.contains("SHN")
+                || fmt.contains("TTA");
+        boolean lossyContainer = fmt.contains("MP3") || fmt.contains("MPEG")
+                || fmt.contains("AAC") || fmt.contains("OGG") || fmt.contains("OPUS")
+                || fmt.contains("M4A") || fmt.contains("MP4") || fmt.contains("WMA")
+                || fmt.contains("AMR") || fmt.contains("WEBM") || fmt.contains("MKA");
+        boolean hfExtended = hf19Ratio >= 0.12f || hf16Ratio >= 0.14f;
+        boolean hfCut = hf16Ratio < 0.035f && hf19Ratio < 0.015f;
 
+        // A lossy (or unknown) container can NEVER be PURE LOSSLESS /
+        // TRUE HI-RES, however much HF energy the decoded PCM shows —
+        // e.g. a 320k MP3 with content to 19 kHz is still an MP3.
+        if (!losslessContainer) {
+            if (hfExtended || hf16Ratio >= 0.06f) {
+                return bitrateKbps >= 300 ? VERDICT_CRISP_320K : VERDICT_HF_EXTENDED_EST;
+            }
+            return lossyContainer ? VERDICT_LOSSY_CUTOFF_EST : VERDICT_ANALYZING;
+        }
+        if (hfCut) {
+            return VERDICT_UPSCALED_FAKE;
+        }
         if (sampleRateHz >= 88200 && bitDepth >= 24 && hf19Ratio >= 0.10f) {
             return VERDICT_TRUE_HIRES;
         }
-        if (losslessContainer && hf16Ratio < 0.035f && hf19Ratio < 0.015f) {
-            return VERDICT_UPSCALED_FAKE;
-        }
-        if (hf19Ratio >= 0.12f || (losslessContainer && hf16Ratio >= 0.14f)) {
+        if (hfExtended) {
             return (sampleRateHz >= 48000 && bitDepth >= 24 && hf19Ratio >= 0.16f)
                     ? VERDICT_TRUE_HIRES
                     : VERDICT_PURE_LOSSLESS;
         }
-        if (hf16Ratio >= 0.06f || bitrateKbps >= 256) {
-            return VERDICT_CRISP_320K;
+        if (hf16Ratio >= 0.06f) {
+            return VERDICT_PURE_LOSSLESS;
         }
-        return losslessContainer ? VERDICT_UPSCALED_FAKE : VERDICT_CRISP_320K;
+        return VERDICT_UPSCALED_FAKE;
     }
 
     private void updateBpmTracker(float currentBass, long nowMs) {

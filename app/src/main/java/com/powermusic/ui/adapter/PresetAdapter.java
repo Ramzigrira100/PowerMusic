@@ -28,7 +28,7 @@ public class PresetAdapter extends RecyclerView.Adapter<PresetAdapter.PresetView
     private final OnPresetClickListener listener;
     private EqPreset selectedPreset = EqPreset.ELECTRONIC;
     private NeonPalette activePalette = NeonPalette.DEFAULT;
-    private com.powermusic.ui.theme.UiStyleMode uiStyleMode = com.powermusic.ui.theme.UiStyleMode.NEON_COSMIC;
+    private com.powermusic.ui.theme.UiStyleMode uiStyleMode = com.powermusic.ui.theme.UiStyleMode.NEON_WAVE_V2;
     private RecyclerView recyclerView;
 
     public PresetAdapter(OnPresetClickListener listener) {
@@ -56,7 +56,7 @@ public class PresetAdapter extends RecyclerView.Adapter<PresetAdapter.PresetView
     }
 
     public void setUiStyleMode(com.powermusic.ui.theme.UiStyleMode mode) {
-        com.powermusic.ui.theme.UiStyleMode next = mode != null ? mode : com.powermusic.ui.theme.UiStyleMode.NEON_COSMIC;
+        com.powermusic.ui.theme.UiStyleMode next = mode != null ? mode : com.powermusic.ui.theme.UiStyleMode.NEON_WAVE_V2;
         if (this.uiStyleMode == next) return;
         this.uiStyleMode = next;
         notifyVisibleRangeChanged(PAYLOAD_STYLE);

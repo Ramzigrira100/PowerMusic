@@ -27,6 +27,16 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Microphone (visualizer FFT / room sampling) and Bluetooth (A2DP codec
+         readout) are optional enhancements: devices without them must still
+         install and play music. -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+
     <application
         android:allowBackup="true"
         android:usesCleartextTraffic="false"

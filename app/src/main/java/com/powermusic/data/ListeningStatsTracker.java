@@ -21,6 +21,15 @@ public final class ListeningStatsTracker {
     private static final String KEY_TRACK_TITLE_PREFIX = "track_title_";
     private static final String KEY_ARTIST_PLAYS_PREFIX = "artist_plays_";
     private static final String KEY_FORMAT_PLAYS_PREFIX = "format_plays_";
+    /** Saturation caps: counters never overflow or grow without bound. */
+    static final int MAX_COUNT = 999_999_999;
+    static final long MAX_TOTAL_SECONDS = 3_155_760_000L; // ~100 years
+    static final long MAX_DELTA_SECONDS = 3_600L;
+    static final int MAX_PREF_ENTRIES = 2_000;
+    static final int MAX_FORMAT_ENTRIES = 64;
+    private static final int MAX_TITLE_LEN = 200;
+    private static final int MAX_ARTIST_LEN = 200;
+    private static final int MAX_FORMAT_LEN = 32;
 
     public static final class InsightsSummary {
         public final long totalListeningSeconds;
@@ -63,52 +72,83 @@ public final class ListeningStatsTracker {
         String artist = track.getArtist() != null && !track.getArtist().trim().isEmpty()
                 ? track.getArtist().trim()
                 : "Unknown Artist";
-        String format = track.getFormat() != null && !track.getFormat().trim().isEmpty()
-                ? track.getFormat().trim()
-                : "AUDIO";
+        if (artist.length() > MAX_ARTIST_LEN) artist = artist.substring(0, MAX_ARTIST_LEN);
+        // No invented format: an unknown format is simply not counted.
+        String format = track.getFormat() != null ? track.getFormat().trim() : "";
+        if (format.length() > MAX_FORMAT_LEN) format = format.substring(0, MAX_FORMAT_LEN);
         format = format.toUpperCase(Locale.US);
+        String title = track.getTitle() != null ? track.getTitle() : id;
+        if (title.length() > MAX_TITLE_LEN) title = title.substring(0, MAX_TITLE_LEN);
 
         try {
+        int totalPlays = nextCount(KEY_TOTAL_PLAYS);
         SharedPreferences.Editor ed = prefs.edit();
-        ed.putInt(KEY_TOTAL_PLAYS, prefs.getInt(KEY_TOTAL_PLAYS, 0) + 1);
-        ed.putInt(KEY_TRACK_PLAYS_PREFIX + id, prefs.getInt(KEY_TRACK_PLAYS_PREFIX + id, 0) + 1);
-        ed.putString(KEY_TRACK_TITLE_PREFIX + id,
-                track.getTitle() != null ? track.getTitle() : id);
-        ed.putInt(KEY_ARTIST_PLAYS_PREFIX + artist, prefs.getInt(KEY_ARTIST_PLAYS_PREFIX + artist, 0) + 1);
-        ed.putInt(KEY_FORMAT_PLAYS_PREFIX + format, prefs.getInt(KEY_FORMAT_PLAYS_PREFIX + format, 0) + 1);
+        ed.putInt(KEY_TOTAL_PLAYS, totalPlays);
+        ed.putInt(KEY_TRACK_PLAYS_PREFIX + id, nextCount(KEY_TRACK_PLAYS_PREFIX + id));
+        ed.putString(KEY_TRACK_TITLE_PREFIX + id, title);
+        ed.putInt(KEY_ARTIST_PLAYS_PREFIX + artist, nextCount(KEY_ARTIST_PLAYS_PREFIX + artist));
+        if (!format.isEmpty()) {
+            ed.putInt(KEY_FORMAT_PLAYS_PREFIX + format, nextCount(KEY_FORMAT_PLAYS_PREFIX + format));
+        }
         ed.apply();
-        pruneIfNeeded();
+        // getAll() copies every entry; only sweep periodically.
+        if ((totalPlays & 31) == 0) {
+            pruneIfNeeded();
+        }
         } catch (ClassCastException ignored) {
             // Corrupt pref types must never crash playback bookkeeping.
         }
     }
 
-    /** Bounds pref growth: drops the least-played half of per-track entries past the cap. */
+    private int nextCount(String key) {
+        int current = prefs.getInt(key, 0);
+        if (current < 0) current = 0;
+        return current >= MAX_COUNT ? MAX_COUNT : current + 1;
+    }
+
+    /**
+     * Bounds pref growth past {@link #MAX_PREF_ENTRIES}: drops the
+     * least-played half of per-track AND per-artist entries (formats are
+     * few and length-capped at write time).
+     */
     private void pruneIfNeeded() {
         Map<String, ?> all = prefs.getAll();
-        if (all.size() <= 2000) return;
-        List<Map.Entry<String, ?>> trackPlays = new ArrayList<>();
+        if (all.size() <= MAX_PREF_ENTRIES) return;
+        SharedPreferences.Editor ed = prefs.edit();
+        pruneLeastPlayedHalf(all, KEY_TRACK_PLAYS_PREFIX, KEY_TRACK_TITLE_PREFIX, ed);
+        pruneLeastPlayedHalf(all, KEY_ARTIST_PLAYS_PREFIX, null, ed);
+        ed.apply();
+    }
+
+    private static void pruneLeastPlayedHalf(Map<String, ?> all, String prefix,
+                                             String companionPrefix,
+                                             SharedPreferences.Editor ed) {
+        List<Map.Entry<String, ?>> entries = new ArrayList<>();
         for (Map.Entry<String, ?> e : all.entrySet()) {
-            if (e.getKey().startsWith(KEY_TRACK_PLAYS_PREFIX) && e.getValue() instanceof Integer) {
-                trackPlays.add(e);
+            if (e.getKey().startsWith(prefix) && e.getValue() instanceof Integer) {
+                entries.add(e);
             }
         }
-        trackPlays.sort((a, b) -> Integer.compare((Integer) a.getValue(), (Integer) b.getValue()));
-        SharedPreferences.Editor ed = prefs.edit();
-        int removeCount = trackPlays.size() / 2;
+        entries.sort((a, b) -> Integer.compare((Integer) a.getValue(), (Integer) b.getValue()));
+        int removeCount = entries.size() / 2;
         for (int i = 0; i < removeCount; i++) {
-            String key = trackPlays.get(i).getKey();
+            String key = entries.get(i).getKey();
             ed.remove(key);
-            ed.remove(KEY_TRACK_TITLE_PREFIX + key.substring(KEY_TRACK_PLAYS_PREFIX.length()));
+            if (companionPrefix != null) {
+                ed.remove(companionPrefix + key.substring(prefix.length()));
+            }
         }
-        ed.apply();
     }
 
     public void addListeningSeconds(long deltaSeconds) {
         if (deltaSeconds <= 0L) return;
+        // A single tick can never legitimately add hours (e.g. after the
+        // process was frozen); cap it instead of inflating the total.
+        long delta = Math.min(deltaSeconds, MAX_DELTA_SECONDS);
         try {
-            long total = prefs.getLong(KEY_TOTAL_SECONDS, 0L) + deltaSeconds;
-            prefs.edit().putLong(KEY_TOTAL_SECONDS, Math.max(0L, total)).apply();
+            long current = Math.max(0L, prefs.getLong(KEY_TOTAL_SECONDS, 0L));
+            long total = Math.min(MAX_TOTAL_SECONDS, current + delta);
+            prefs.edit().putLong(KEY_TOTAL_SECONDS, total).apply();
         } catch (ClassCastException ignored) {
             // Corrupt pref type: ignore rather than crash.
         }
@@ -119,8 +159,9 @@ public final class ListeningStatsTracker {
         long totalSec = 0L;
         int totalPlays = 0;
         try {
-            totalSec = Math.max(0L, prefs.getLong(KEY_TOTAL_SECONDS, 0L));
-            totalPlays = Math.max(0, prefs.getInt(KEY_TOTAL_PLAYS, 0));
+            totalSec = Math.min(MAX_TOTAL_SECONDS,
+                    Math.max(0L, prefs.getLong(KEY_TOTAL_SECONDS, 0L)));
+            totalPlays = Math.min(MAX_COUNT, Math.max(0, prefs.getInt(KEY_TOTAL_PLAYS, 0)));
         } catch (ClassCastException ignored) {
             // Fall through with zeroes; per-entry values below are type-checked.
         }
@@ -135,7 +176,8 @@ public final class ListeningStatsTracker {
             String k = entry.getKey();
             Object v = entry.getValue();
             if (!(v instanceof Integer)) continue;
-            int count = (Integer) v;
+            int count = Math.min(MAX_COUNT, (Integer) v);
+            if (count <= 0) continue;
             if (k.startsWith(KEY_TRACK_PLAYS_PREFIX)) {
                 if (count > topTrackPlays) {
                     topTrackPlays = count;
@@ -149,7 +191,10 @@ public final class ListeningStatsTracker {
                     topArtist = k.substring(KEY_ARTIST_PLAYS_PREFIX.length());
                 }
             } else if (k.startsWith(KEY_FORMAT_PLAYS_PREFIX)) {
-                formats.put(k.substring(KEY_FORMAT_PLAYS_PREFIX.length()), count);
+                String formatName = k.substring(KEY_FORMAT_PLAYS_PREFIX.length());
+                if (formats.size() < MAX_FORMAT_ENTRIES || formats.containsKey(formatName)) {
+                    formats.put(formatName, count);
+                }
             }
         }
 

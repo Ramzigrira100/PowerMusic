@@ -6,6 +6,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.view.View;
 import android.widget.ImageView;
+import android.widget.SeekBar;
+import android.widget.TextView;
 import android.widget.Toast;
 import com.powermusic.R;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -36,28 +38,37 @@ public final class UiStyleSwitcherSheet {
 
         View cardNeonWaveV2 = view.findViewById(R.id.ui_card_neon_wave_v2);
         View cardPower3d = view.findViewById(R.id.ui_card_power_3d);
-        View cardNeon = view.findViewById(R.id.ui_card_neon);
+        View cardPulsar = view.findViewById(R.id.ui_card_pulsar_studio);
+        View cardAla = view.findViewById(R.id.ui_card_ala101_console);
         View cardAmber = view.findViewById(R.id.ui_card_amber_ember);
         View cardMagenta = view.findViewById(R.id.ui_card_magenta_big_knob);
         View cardMagma = view.findViewById(R.id.ui_card_magma_tube_rack);
+        View cardDatamind = view.findViewById(R.id.ui_card_datamind_granular);
+        View cardStanic = view.findViewById(R.id.ui_card_stanic_beast);
         View cardMinimal = view.findViewById(R.id.ui_card_dark_minimal);
         View cardRetro = view.findViewById(R.id.ui_card_retro);
         View cardLiquid = view.findViewById(R.id.ui_card_liquid);
 
         applySwatch(view.findViewById(R.id.ui_swatch_neon_wave_v2), density, 0xFF35E0FF, 0xFFFF4FD8, 0xFF05060B);
         applySwatch(view.findViewById(R.id.ui_swatch_power_3d), density, 0xFF22D3EE, 0xFFEC4899, 0xFF0F1629);
-        applySwatch(view.findViewById(R.id.ui_swatch_neon), density, 0xFF22D3EE, 0xFFF43F9E, 0xFF171E38);
+        applySwatch(view.findViewById(R.id.ui_swatch_pulsar_studio), density, 0xFFF5C451, 0xFFDC9A1F, 0xFF141210);
+        applySwatch(view.findViewById(R.id.ui_swatch_ala101_console), density, 0xFF56C9E0, 0xFFE9C455, 0xFF121820);
         applySwatch(view.findViewById(R.id.ui_swatch_amber_ember), density, 0xFFFF6A1A, 0xFFFFB02E, 0xFF111317);
         applySwatch(view.findViewById(R.id.ui_swatch_magenta_big_knob), density, 0xFFE62EE6, 0xFFFF66F4, 0xFF212024);
         applySwatch(view.findViewById(R.id.ui_swatch_magma_tube_rack), density, 0xFFFFB347, 0xFFD92B2B, 0xFF151921);
+        applySwatch(view.findViewById(R.id.ui_swatch_datamind_granular), density, 0xFFC86DD7, 0xFF7BE8D2, 0xFF100D16);
+        applySwatch(view.findViewById(R.id.ui_swatch_stanic_beast), density, 0xFF2EE6D6, 0xFFA855F7, 0xFF090B10);
         applySwatch(view.findViewById(R.id.ui_swatch_dark_minimal), density, 0xFFF8FAFC, 0xFF64748B, 0xFF000000);
 
         ImageView checkNeonWaveV2 = view.findViewById(R.id.ui_check_neon_wave_v2);
         ImageView checkPower3d = view.findViewById(R.id.ui_check_power_3d);
-        ImageView checkNeon = view.findViewById(R.id.ui_check_neon);
+        ImageView checkPulsar = view.findViewById(R.id.ui_check_pulsar_studio);
+        ImageView checkAla = view.findViewById(R.id.ui_check_ala101_console);
         ImageView checkAmber = view.findViewById(R.id.ui_check_amber_ember);
         ImageView checkMagenta = view.findViewById(R.id.ui_check_magenta_big_knob);
         ImageView checkMagma = view.findViewById(R.id.ui_check_magma_tube_rack);
+        ImageView checkDatamind = view.findViewById(R.id.ui_check_datamind_granular);
+        ImageView checkStanic = view.findViewById(R.id.ui_check_stanic_beast);
         ImageView checkMinimal = view.findViewById(R.id.ui_check_dark_minimal);
         ImageView checkRetro = view.findViewById(R.id.ui_check_retro);
         ImageView checkLiquid = view.findViewById(R.id.ui_check_liquid);
@@ -70,22 +81,29 @@ public final class UiStyleSwitcherSheet {
         final boolean[] committed = {false};
 
         View[] cards = {
-                cardNeonWaveV2, cardPower3d, cardNeon,
+                cardNeonWaveV2, cardPower3d,
+                cardPulsar, cardAla,
                 cardAmber, cardMagenta, cardMagma,
+                cardDatamind, cardStanic,
                 cardMinimal, cardRetro, cardLiquid
         };
         ImageView[] checks = {
-                checkNeonWaveV2, checkPower3d, checkNeon,
+                checkNeonWaveV2, checkPower3d,
+                checkPulsar, checkAla,
                 checkAmber, checkMagenta, checkMagma,
+                checkDatamind, checkStanic,
                 checkMinimal, checkRetro, checkLiquid
         };
         UiStyleMode[] modes = {
                 UiStyleMode.NEON_WAVE_V2,
                 UiStyleMode.POWER_3D,
-                UiStyleMode.NEON_COSMIC,
+                UiStyleMode.PULSAR_STUDIO,
+                UiStyleMode.ALA101_CONSOLE,
                 UiStyleMode.AMBER_EMBER,
                 UiStyleMode.MAGENTA_BIG_KNOB,
                 UiStyleMode.MAGMA_TUBE_RACK,
+                UiStyleMode.DATAMIND_GRANULAR,
+                UiStyleMode.STANIC_BEAST,
                 UiStyleMode.DARK_MINIMAL,
                 UiStyleMode.RETRO_VINYL,
                 UiStyleMode.LIQUID_GLASS
@@ -122,6 +140,37 @@ public final class UiStyleSwitcherSheet {
             switchShowEqDeck.setChecked(showEqDeck);
             switchShowEqDeck.setOnCheckedChangeListener((b, isChecked) ->
                     listener.onToggleShowEqDeck(isChecked));
+        }
+
+        // Panel opacity: persisted immediately and applied live to the
+        // player panels behind this sheet (backgrounds only; text and
+        // buttons stay solid) so the wallpaper shows through.
+        SeekBar seekPanelOpacity = view.findViewById(R.id.seek_panel_opacity);
+        TextView textPanelOpacityValue = view.findViewById(R.id.text_panel_opacity_value);
+        if (seekPanelOpacity != null) {
+            UiStylePreferences opacityPrefs = new UiStylePreferences(activity);
+            int initialOpacity = opacityPrefs.getPanelOpacityPercent();
+            seekPanelOpacity.setMax(80); // 20..100%
+            seekPanelOpacity.setProgress(initialOpacity - 20);
+            if (textPanelOpacityValue != null) {
+                textPanelOpacityValue.setText(initialOpacity + "%");
+            }
+            seekPanelOpacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    int percent = progress + 20;
+                    opacityPrefs.setPanelOpacityPercent(percent);
+                    if (textPanelOpacityValue != null) {
+                        textPanelOpacityValue.setText(percent + "%");
+                    }
+                    PlayerUiStyleController.applyPanelOpacityToRoot(
+                            activity.findViewById(R.id.root_scroll), percent);
+                }
+
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
         }
 
         if (btnAudioFx != null) {

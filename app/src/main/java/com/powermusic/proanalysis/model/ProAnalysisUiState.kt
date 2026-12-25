@@ -99,7 +99,7 @@ data class ProAnalysisUiState(
     val outputSampleRateHz: Int? = null,
     val outputBitDepth: Int? = null,           // null = unknown; Android exposes no output bit depth here, never assumed from input
     val isResampling: Boolean? = null,
-    val outputRouteLabel: String = "SPEAKER",
+    val outputRouteLabel: String = "--", // unknown until measured
     val bluetoothCodec: String? = null,        // LDAC / aptX / AAC / SBC / LC3
     val bluetoothBitrateKbps: Int? = null,     // Real bitrate if exposed by Android, else null -> "--"
     val bluetoothSampleRateHz: Int? = null,    // Negotiated codec sample rate if exposed, else null

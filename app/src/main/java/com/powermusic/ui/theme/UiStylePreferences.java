@@ -15,6 +15,7 @@ public class UiStylePreferences {
     private static final String KEY_VISUAL_METER_MODE = "visual_meter_mode";
     private static final String KEY_COLOR_PULSE_BUTTONS = "color_pulse_buttons_enabled";
     private static final String KEY_GLASS_NAV_BAR = "glass_nav_bar_enabled";
+    private static final String KEY_PANEL_OPACITY_PCT = "panel_opacity_percent";
 
     // Visual Display Optimizer ("محسن العرض المرئي")
     private static final String KEY_VISUAL_OPT_ENABLED = "visual_opt_enabled";
@@ -223,6 +224,17 @@ public class UiStylePreferences {
 
     public void setGlassNavBarEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_GLASS_NAV_BAR, enabled).apply();
+    }
+
+    /** Panel/background opacity 20..100% (100 = fully opaque panels). */
+    public int getPanelOpacityPercent() {
+        return Math.max(20, Math.min(100, prefs.getInt(KEY_PANEL_OPACITY_PCT, 100)));
+    }
+
+    public void setPanelOpacityPercent(int percent) {
+        int clamped = Math.max(20, Math.min(100, percent));
+        prefs.edit().putInt(KEY_PANEL_OPACITY_PCT, clamped).apply();
+        DynamicThemeRenderer.setPanelOpacityPercent(clamped);
     }
 
     public boolean isVisualOptimizerEnabled() {

@@ -18,11 +18,18 @@ public enum UiStyleMode {
             R.string.ui_style_power_3d_desc,
             true
     ),
-    NEON_COSMIC(
-            "neon_cosmic",
-            R.string.ui_style_neon_cosmic,
-            R.string.ui_style_neon_cosmic_short,
-            R.string.ui_style_neon_cosmic_desc,
+    PULSAR_STUDIO(
+            "pulsar_studio",
+            R.string.ui_style_pulsar_studio,
+            R.string.ui_style_pulsar_studio_short,
+            R.string.ui_style_pulsar_studio_desc,
+            true
+    ),
+    ALA101_CONSOLE(
+            "ala101_console",
+            R.string.ui_style_ala101_console,
+            R.string.ui_style_ala101_console_short,
+            R.string.ui_style_ala101_console_desc,
             true
     ),
     AMBER_EMBER(
@@ -46,6 +53,27 @@ public enum UiStyleMode {
             R.string.ui_style_magma_tube_rack_desc,
             true
     ),
+    DATAMIND_GRANULAR(
+            "datamind_granular",
+            R.string.ui_style_datamind_granular,
+            R.string.ui_style_datamind_granular_short,
+            R.string.ui_style_datamind_granular_desc,
+            true
+    ),
+    STANIC_BEAST(
+            "stanic_beast",
+            R.string.ui_style_stanic_beast,
+            R.string.ui_style_stanic_beast_short,
+            R.string.ui_style_stanic_beast_desc,
+            true
+    ),
+    DARK_MINIMAL(
+            "dark_minimal",
+            R.string.ui_style_dark_minimal,
+            R.string.ui_style_dark_minimal_short,
+            R.string.ui_style_dark_minimal_desc,
+            true
+    ),
     RETRO_VINYL(
             "retro_vinyl",
             R.string.ui_style_retro_vinyl,
@@ -59,13 +87,6 @@ public enum UiStyleMode {
             R.string.ui_style_liquid_glass_short,
             R.string.ui_style_liquid_glass_desc,
             false
-    ),
-    DARK_MINIMAL(
-            "dark_minimal",
-            R.string.ui_style_dark_minimal,
-            R.string.ui_style_dark_minimal_short,
-            R.string.ui_style_dark_minimal_desc,
-            true
     );
 
     public final String key;
@@ -104,6 +125,38 @@ public enum UiStyleMode {
             0xAA35E0FF, // subCardStroke
             0xFF28303C, // playCenterStart (Panel2 dome)
             0xFF1B222C  // playCenterEnd (Panel dome)
+    );
+
+    private static final NeonPalette PALETTE_PULSAR_STUDIO = new NeonPalette(
+            0xFFF5B73D, // primaryNeon (Pulsar studio gold)
+            0xFFFFD166, // secondaryNeon (warm brass glow)
+            0xFF9D6E1C, // tertiaryGlow (aged ochre)
+            0xFF1A1510, // canvasStart (dark matte backing)
+            0xFF12100E, // canvasCenter
+            0xFF0B0A09, // canvasEnd
+            0xF41E1C1A, // cardGlassStart
+            0xF4161412, // cardGlassCenter
+            0xF80D0C0B, // cardGlassEnd
+            0xF0141311, // subCardFill
+            0xCCF5B73D, // subCardStroke
+            0xFFF5B73D, // playCenterStart
+            0xFF6B470D  // playCenterEnd
+    );
+
+    private static final NeonPalette PALETTE_ALA101_CONSOLE = new NeonPalette(
+            0xFF56C9E0, // primaryNeon (crisp cyan arc)
+            0xFFE9C455, // secondaryNeon (amber calibration)
+            0xFFE0524C, // tertiaryGlow (red overload zone)
+            0xFF161C22, // canvasStart (subtle blue-teal console)
+            0xFF11161C, // canvasCenter
+            0xFF0C1015, // canvasEnd
+            0xF41B222A, // cardGlassStart
+            0xF4141920, // cardGlassCenter
+            0xF80F1318, // cardGlassEnd
+            0xEE13181F, // subCardFill
+            0x9956C9E0, // subCardStroke
+            0xFF3FAAC2, // playCenterStart
+            0xFF132C37  // playCenterEnd
     );
 
     private static final NeonPalette PALETTE_AMBER_EMBER = new NeonPalette(
@@ -154,6 +207,38 @@ public enum UiStyleMode {
             0xFF421010  // playCenterEnd
     );
 
+    private static final NeonPalette PALETTE_DATAMIND_GRANULAR = new NeonPalette(
+            0xFFC86DD7, // primaryNeon (violet lavender ring)
+            0xFF7BE8D2, // secondaryNeon (mint cyan arc)
+            0xFFF2C94C, // tertiaryGlow (warm yellow grain)
+            0xFF181421, // canvasStart (obsidian violet)
+            0xFF100D16, // canvasCenter
+            0xFF09070D, // canvasEnd
+            0xF41B1726, // cardGlassStart
+            0xF413101B, // cardGlassCenter
+            0xF80C0A11, // cardGlassEnd
+            0xEE14111D, // subCardFill
+            0x99C86DD7, // subCardStroke
+            0xFFA64EC4, // playCenterStart
+            0xFF281036  // playCenterEnd
+    );
+
+    private static final NeonPalette PALETTE_STANIC_BEAST = new NeonPalette(
+            0xFF2EE6D6, // primaryNeon (electric sampler cyan)
+            0xFFA855F7, // secondaryNeon (sequencer violet)
+            0xFF4ADE80, // tertiaryGlow (active sync green)
+            0xFF0E1118, // canvasStart (dark matrix deck)
+            0xFF090B10, // canvasCenter
+            0xFF06070B, // canvasEnd
+            0xF4151A24, // cardGlassStart
+            0xF40F131B, // cardGlassCenter
+            0xF80A0D13, // cardGlassEnd
+            0xEE10141D, // subCardFill
+            0x992EE6D6, // subCardStroke
+            0xFF2EE6D6, // playCenterStart
+            0xFF1B3A4B  // playCenterEnd
+    );
+
     private static final NeonPalette PALETTE_DARK_MINIMAL = new NeonPalette(
             0xFFF8FAFC, // primaryNeon (crisp pure white)
             0xFFE2E8F0, // secondaryNeon (silver)
@@ -180,19 +265,23 @@ public enum UiStyleMode {
     }
 
     public boolean usesHeroPlayerStage() {
-        return this == NEON_COSMIC || this == POWER_3D || this == DARK_MINIMAL;
+        return this == POWER_3D || this == DARK_MINIMAL;
     }
 
     public boolean is3dGlassStyle() {
-        return this == NEON_COSMIC || this == POWER_3D || this == NEON_WAVE_V2;
+        return this == POWER_3D || this == NEON_WAVE_V2;
     }
 
     public boolean isProThemeSkin() {
         return this == NEON_WAVE_V2
                 || this == POWER_3D
+                || this == PULSAR_STUDIO
+                || this == ALA101_CONSOLE
                 || this == AMBER_EMBER
                 || this == MAGENTA_BIG_KNOB
                 || this == MAGMA_TUBE_RACK
+                || this == DATAMIND_GRANULAR
+                || this == STANIC_BEAST
                 || this == DARK_MINIMAL;
     }
 
@@ -200,9 +289,13 @@ public enum UiStyleMode {
         switch (this) {
             case NEON_WAVE_V2: return PALETTE_NEON_WAVE_V2;
             case POWER_3D: return PALETTE_POWER_3D;
+            case PULSAR_STUDIO: return PALETTE_PULSAR_STUDIO;
+            case ALA101_CONSOLE: return PALETTE_ALA101_CONSOLE;
             case AMBER_EMBER: return PALETTE_AMBER_EMBER;
             case MAGENTA_BIG_KNOB: return PALETTE_MAGENTA_BIG_KNOB;
             case MAGMA_TUBE_RACK: return PALETTE_MAGMA_TUBE_RACK;
+            case DATAMIND_GRANULAR: return PALETTE_DATAMIND_GRANULAR;
+            case STANIC_BEAST: return PALETTE_STANIC_BEAST;
             case DARK_MINIMAL: return PALETTE_DARK_MINIMAL;
             default: return NeonPalette.DEFAULT;
         }
@@ -217,7 +310,7 @@ public enum UiStyleMode {
                 return mode;
             }
         }
-        // Safe migration fallback for previously saved retired skins (04-09)
+        // Safe migration fallback for any previously saved retired skin
         return NEON_WAVE_V2;
     }
 }

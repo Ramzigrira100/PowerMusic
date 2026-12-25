@@ -149,9 +149,9 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- 01. NeonWave 3D Studio Card -->
+        <!-- 02 • Pulsar Vocal Studio -->
         <LinearLayout
-            android:id="@+id/ui_card_neon"
+            android:id="@+id/ui_card_pulsar_studio"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -164,10 +164,9 @@
             android:padding="13dp">
 
             <View
-                android:id="@+id/ui_swatch_neon"
+                android:id="@+id/ui_swatch_pulsar_studio"
                 android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:background="@drawable/bg_neon_3d_play_dome" />
+                android:layout_height="42dp" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -179,7 +178,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/ui_style_neon_cosmic"
+                    android:text="@string/ui_style_pulsar_studio"
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
@@ -188,13 +187,65 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="@string/ui_style_neon_cosmic_desc"
+                    android:text="@string/ui_style_pulsar_studio_desc"
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageView
-                android:id="@+id/ui_check_neon"
+                android:id="@+id/ui_check_pulsar_studio"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_check_circle"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 03 • ALA-101 Hybridization -->
+        <LinearLayout
+            android:id="@+id/ui_card_ala101_console"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_ui_card_normal"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:padding="13dp">
+
+            <View
+                android:id="@+id/ui_swatch_ala101_console"
+                android:layout_width="42dp"
+                android:layout_height="42dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_style_ala101_console"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/ui_style_ala101_console_desc"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/ui_check_ala101_console"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
                 android:contentDescription="@null"
@@ -358,7 +409,110 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- OLED Dark Minimal -->
+        <!-- 07 • Datamind FFT -->
+        <LinearLayout
+            android:id="@+id/ui_card_datamind_granular"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_ui_card_normal"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:padding="13dp">
+
+            <View
+                android:id="@+id/ui_swatch_datamind_granular"
+                android:layout_width="42dp"
+                android:layout_height="42dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_style_datamind_granular"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/ui_style_datamind_granular_desc"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/ui_check_datamind_granular"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_check_circle"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 08 • STANIC//BEAST Sampler -->
+        <LinearLayout
+            android:id="@+id/ui_card_stanic_beast"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_ui_card_normal"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:padding="13dp">
+
+            <View
+                android:id="@+id/ui_swatch_stanic_beast"
+                android:layout_width="42dp"
+                android:layout_height="42dp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/ui_style_stanic_beast"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/ui_style_stanic_beast_desc"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/ui_check_stanic_beast"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_check_circle"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/ui_card_dark_minimal"
             android:layout_width="match_parent"
@@ -563,6 +717,49 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
             </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/ui_ctrl_panel_opacity"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/text_panel_opacity_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="100%"
+                    android:textColor="@color/neon_cyan"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/seek_panel_opacity"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:contentDescription="@string/ui_ctrl_panel_opacity"
+                android:max="80"
+                android:progress="80"
+                android:progressTint="@color/neon_cyan"
+                android:thumbTint="@color/neon_cyan" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/ui_ctrl_panel_opacity_desc"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <!-- Assign / Set Interface & Audio Studio Buttons -->

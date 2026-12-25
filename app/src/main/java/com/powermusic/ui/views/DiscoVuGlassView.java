@@ -124,7 +124,7 @@ public class DiscoVuGlassView extends View {
     private final Path pkTrianglePath = new Path();
     private final Path lightningPath = new Path();
     private final android.graphics.Rect viewportRect = new android.graphics.Rect();
-    private UiStyleMode themeSkin = UiStyleMode.NEON_COSMIC;
+    private UiStyleMode themeSkin = UiStyleMode.NEON_WAVE_V2;
 
     private int cachedLeftDbTenths = Integer.MIN_VALUE;
     private String cachedLeftDbStr = "--.- dB";
@@ -410,7 +410,7 @@ public class DiscoVuGlassView extends View {
     }
 
     public void setThemeSkin(@Nullable UiStyleMode mode) {
-        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (this.themeSkin == safe) return;
         this.themeSkin = safe;
         if (getWidth() > 0 && getHeight() > 0) {

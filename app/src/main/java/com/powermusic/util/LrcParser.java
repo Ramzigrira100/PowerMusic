@@ -15,6 +15,9 @@ public final class LrcParser {
             Pattern.compile("^\\[offset:\\s*([+-]?\\d{1,7})\\s*]", Pattern.CASE_INSENSITIVE);
     private static final int MAX_LINES = 5000;
     private static final int MAX_LINE_CHARS = 1000;
+    /** Input cap: lyrics beyond this are truncated, never parsed unbounded. */
+    private static final int MAX_INPUT_CHARS = 512 * 1024;
+    private static final int MAX_TIMESTAMPS_PER_LINE = 32;
 
     public static class LyricLine {
         public final long timeMs;
@@ -33,7 +36,10 @@ public final class LrcParser {
         if (rawText == null || rawText.trim().isEmpty()) {
             return lines;
         }
-        String[] rawLines = rawText.split("\\r?\\n");
+        String bounded = rawText.length() > MAX_INPUT_CHARS
+                ? rawText.substring(0, MAX_INPUT_CHARS)
+                : rawText;
+        String[] rawLines = bounded.split("\\r?\\n");
         boolean anyTimed = false;
         long offsetMs = 0L;
 
@@ -57,7 +63,7 @@ public final class LrcParser {
             List<Long> timestamps = new ArrayList<>();
             String rest = trimmed;
             Matcher matcher = LRC_TIMESTAMP_PATTERN.matcher(rest);
-            while (matcher.find()) {
+            while (matcher.find() && timestamps.size() < MAX_TIMESTAMPS_PER_LINE) {
                 anyTimed = true;
                 long min = parseLongSafe(matcher.group(1));
                 long sec = parseLongSafe(matcher.group(2));
@@ -105,14 +111,20 @@ public final class LrcParser {
 
     public static int findActiveLineIndex(List<LyricLine> lines, long positionMs) {
         if (lines == null || lines.isEmpty()) return -1;
+        // Lines are sorted by timeMs (untimed lines carry -1 and sort
+        // first), so binary-search the last line at or before positionMs.
+        // This runs on every progress tick.
+        int lo = 0;
+        int hi = lines.size() - 1;
         int active = -1;
-        for (int i = 0; i < lines.size(); i++) {
-            long ts = lines.get(i).timeMs;
-            if (ts < 0) continue;
-            if (ts <= positionMs) {
-                active = i;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            long ts = lines.get(mid).timeMs;
+            if (ts < 0 || ts <= positionMs) {
+                if (ts >= 0) active = mid;
+                lo = mid + 1;
             } else {
-                break;
+                hi = mid - 1;
             }
         }
         return active;

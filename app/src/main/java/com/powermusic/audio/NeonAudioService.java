@@ -576,12 +576,15 @@ public class NeonAudioService extends MediaSessionService {
     private void applyMediaOptimizationParams() {
         if (player == null || resourceOptimizer == null) return;
         AudioFxEngine fx = AudioFxEngine.getInstance();
-        boolean eqEnabled = fx.isEqEnabled();
-        // Keep PCM AudioProcessor pipeline active whenever DSP EQ/Bass or live spectrum/VU/Pro Analysis listeners are active
+        // Offload bypasses the entire PCM chain, so it may engage only in
+        // master-bypass passthrough with no tap/Pro-Analysis listener and no
+        // crossfade: fx.isDspActive() is true whenever DSP is engaged
+        // (the safety limiter is always on then), so offload can never
+        // silently skip any DSP stage or the limiter.
         boolean useOffload = !fx.isSpectrumTapNeeded()
                 && !fx.isProAnalysisNeeded()
-                && !fx.isDspActive()
-                && resourceOptimizer.shouldUseAudioOffload(eqEnabled);
+                && fx.getCrossfadeSeconds() == 0
+                && resourceOptimizer.shouldUseAudioOffload(fx.isDspActive());
         if (lastOffloadEnabled == null || lastOffloadEnabled.booleanValue() != useOffload) {
             lastOffloadEnabled = useOffload;
             TrackSelectionParameters.AudioOffloadPreferences offloadPrefs =

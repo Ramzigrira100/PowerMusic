@@ -73,7 +73,7 @@ public class GlassNavBar extends View {
     private boolean liveCaptureEnabled = true;
     private boolean playbackActive = false;
     private long lastInteractionMs = 0L;
-    private UiStyleMode themeSkin = UiStyleMode.NEON_COSMIC;
+    private UiStyleMode themeSkin = UiStyleMode.NEON_WAVE_V2;
     private long captureIntervalMs = 75L;
 
     // Sibling backdrop capture state
@@ -229,7 +229,7 @@ public class GlassNavBar extends View {
     }
 
     public void setThemeSkin(@Nullable UiStyleMode mode) {
-        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (this.themeSkin == safe) return;
         this.themeSkin = safe;
         lastInteractionMs = SystemClock.uptimeMillis();

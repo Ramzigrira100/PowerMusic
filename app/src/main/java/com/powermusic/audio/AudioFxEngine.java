@@ -44,6 +44,19 @@ public class AudioFxEngine {
     public static final float MANUAL_GAIN_MIN_DB = NeonDspAudioProcessor.MANUAL_GAIN_MIN_DB;
     public static final float MANUAL_GAIN_MAX_DB = NeonDspAudioProcessor.MANUAL_GAIN_MAX_DB;
     public static final int MAX_BASS_PERCENT = 200;
+    /** Loudness is one unified 0..100 % control everywhere (engine, DSP,
+     *  every knob/slider, display and double-tap reset). 100 = +4.5 dB preamp
+     *  in the DSP; there is no 0..200 loudness range. */
+    public static final int LOUDNESS_MIN_PERCENT = 0;
+    public static final int LOUDNESS_MAX_PERCENT = 100;
+    public static final int LOUDNESS_DEFAULT_PERCENT = 10;
+    /** Treble Clarity / Focus / AIR high-shelf: 0..+12 dB only (boost-only
+     *  shelf in the DSP). Knobs map norm 0..1 -> 0..+12 dB; a -6..+6 dB
+     *  mapping would leave the bottom half dead (clamped to 0) and display
+     *  negative dB that never happens. */
+    public static final float TREBLE_CLARITY_MIN_DB = 0f;
+    public static final float TREBLE_CLARITY_MAX_DB = 12f;
+    public static final float TREBLE_CLARITY_DEFAULT_DB = 2.5f;
 
     public static final String DEVICE_SPEAKER = "speaker";
     public static final String DEVICE_WIRED = "wired";
@@ -178,7 +191,7 @@ public class AudioFxEngine {
     private boolean eqEnabled = true;
     private int bassBoostPercent = 140;
     private int virtualizerPercent = 45;
-    private int loudnessPercent = 10;
+    private int loudnessPercent = LOUDNESS_DEFAULT_PERCENT;
     private int balancePercent = 0;
     private boolean spatial8dEnabled = false;
     private int crossfadeSeconds = 0;
@@ -198,7 +211,7 @@ public class AudioFxEngine {
     private boolean noiseGateEnabled = true;
     private boolean noiseReductionEnabled = true;
     private float purificationBassBoostDb = 3.0f;
-    private float trebleClarityDb = 2.5f;
+    private float trebleClarityDb = TREBLE_CLARITY_DEFAULT_DB;
     private int stereoWidthPercent = 120;
     private float limiterCeilingDb = -1.0f;
     private boolean autoGainEnabled = true;
@@ -287,7 +300,8 @@ public class AudioFxEngine {
     private volatile float latestLimiterGrDb = 0.0f;
     private volatile long realClipHoldUntilMs = 0L;
     private volatile long limiterHoldUntilMs = 0L;
-    private volatile int latestBitDepth = 24;
+    /** 0 = unknown until a PCM format is actually configured. */
+    private volatile int latestBitDepth = 0;
     /** NaN = undefined (silence / mono fallback); consumers show "--". */
     private volatile float latestPhaseCorrelation = Float.NaN;
     private volatile float latestMasterVuDb = -48.0f;
@@ -296,7 +310,8 @@ public class AudioFxEngine {
     private double fallbackBassPercentPower = 0.0;
     private long fallbackBassPercentLastMs = 0L;
     private boolean fallbackBassPercentPrimed = false;
-    private volatile float latestLufsShortTerm = -48.0f;
+    /** DBFS_FLOOR = no LUFS measured yet (display "--"), never a guessed -48. */
+    private volatile float latestLufsShortTerm = AudioSpectrumTapProcessor.DBFS_FLOOR;
     /** True while latest VU/Bass come from the Visualizer FFT-norm EST fallback. */
     private volatile boolean latestMetricsEstimated = false;
     private volatile float latestCrestFactorDb = 0.0f;
@@ -307,9 +322,10 @@ public class AudioFxEngine {
     private volatile String latestCamelot = "--";
     private volatile int latestBassPowerPercent = 0;
     private volatile float latestBassPowerDb = -48.0f;
-    private volatile float latestSplDbfs50ms = -48.0f;
+    private volatile float latestSplDbfs50ms = AudioSpectrumTapProcessor.DBFS_FLOOR;
     private volatile float latestNyquistRatio = 0.0f;
-    private volatile int latestEstimatedCutoffHz = 16000;
+    /** 0 = cutoff unknown (silence / not enough HF probe samples yet). */
+    private volatile int latestEstimatedCutoffHz = 0;
     private volatile String latestLosslessVerdict = AudioSpectrumTapProcessor.VERDICT_ANALYZING;
     private final float[] latestBand10Db = new float[UI_BAND_COUNT];
     private final float[] latestXyLeft = new float[AudioSpectrumTapProcessor.XY_SAMPLE_COUNT];
@@ -434,7 +450,7 @@ public class AudioFxEngine {
                 fallbackBassPercentLastMs = 0L;
                 boolean realClip = frame.clipDetected;
                 boolean limiterOn = dspAudioProcessor.consumeLimiterEngaged();
-                // Safety limiter is never bypassed, so its GR is reported in bypass too.
+                // GR is zero in master-bypass passthrough (no limiter there).
                 float curLimGrDb = dspAudioProcessor.getLiveLimiterGainReductionDb();
                 if (realClip) realClipHoldUntilMs = now + INDICATOR_HOLD_MS;
                 if (limiterOn) limiterHoldUntilMs = now + INDICATOR_HOLD_MS;
@@ -647,35 +663,73 @@ public class AudioFxEngine {
                 || isProAnalysisNeeded();
     }
 
+    /**
+     * True whenever any DSP/limiter processing is in the path. While DSP is
+     * engaged (not master bypass) the safety limiter is always on, so this
+     * is true even if every tone/dynamics toggle is off — audio offload
+     * must therefore never engage outside master-bypass passthrough, or it
+     * would silently skip the limiter (and every other stage). The old
+     * list also missed loudness, bass, treble, gain, compressor, auto-gain,
+     * gate/NR, width, balance, virtualizer, purification bass and HPF/LPF,
+     * so offload could bypass all of those.
+     */
     public synchronized boolean isDspActive() {
-        return !masterBypass && (eqEnabled
-                || ultraHd4kEnabled
+        return !masterBypass || lastHwFxApplied;
+    }
+
+    /**
+     * True when a software stage OTHER than the EQ/bass/virtualizer/loudness
+     * group (the group Android hardware AudioEffects can supplement) is
+     * active. Hardware FX may only attach when this is false; the previous
+     * condition {@code eqEnabled && !isDspActive()} could never be true
+     * because isDspActive() itself included eqEnabled.
+     */
+    public synchronized boolean isNonEqSoftwareDspActive() {
+        return ultraHd4kEnabled
                 || antiCrackleEnabled
                 || autoBalanceEnabled
                 || nightWhisperEnabled
-                || ambientClarityPercent > 0
+                || ambientClarityPercent > 3
                 || stemVoiceFocusPercent != 100
                 || stemInstrumentalPercent != 100
                 || stemSubBassPercent != 100
                 || tubeEnabled
                 || reverbEnabled
                 || headphoneCrossfeedEnabled
-                || djFilterPercent != 0
+                || Math.abs(djFilterPercent) > 3
                 || activePadMode != NeonDspAudioProcessor.PAD_NONE
                 || multibandEnabled
-                || deEsserPercent > 0
-                || vocalRemoverPercent > 0
+                || deEsserPercent > 4
+                || vocalRemoverPercent > 4
                 || harmanTargetEnabled
                 || stutterDiv > 0
                 || subHarmonicPercent > 0
                 || equalLoudnessEnabled
                 || bassMonoMakerEnabled
                 || transientAttackPercent != 0
-                || !TP_GUARD_OFF.equals(truePeakGuardMode)
                 || spectralNotchGuardEnabled
                 || earFatigueGuardEnabled
                 || lufsNormEnabled
-                || antiMaskingEnabled);
+                || antiMaskingEnabled
+                || trebleClarityDb >= 0.1f
+                || purificationBassBoostDb >= 0.1f
+                || Math.abs(gainLDb) > 0.01f
+                || Math.abs(gainRDb) > 0.01f
+                || compressorRatio > 1.02f
+                || noiseGateEnabled
+                || noiseReductionEnabled
+                || autoGainEnabled
+                || stereoWidthPercent != 100
+                || balancePercent != 0
+                || spatial8dEnabled
+                || hpfHz > 18
+                || lpfHz < 21500;
+    }
+
+    /** Hardware AudioEffects decision: EQ group requested, not bypassed,
+     *  and no other software stage that would make them redundant/double. */
+    public synchronized boolean shouldUseHardwareFx() {
+        return eqEnabled && !masterBypass && !isNonEqSoftwareDspActive();
     }
 
     public void setTargetVisualFps(int fps) {
@@ -703,6 +757,11 @@ public class AudioFxEngine {
             fallbackBassPercentPrimed = false;
             fallbackBassPercentLastMs = 0L;
             latestSplDbfs50ms = AudioSpectrumTapProcessor.DBFS_FLOOR;
+            latestLufsShortTerm = AudioSpectrumTapProcessor.DBFS_FLOOR;
+            latestCrestFactorDb = 0.0f;
+            latestEstimatedCutoffHz = 0;
+            latestLosslessVerdict = AudioSpectrumTapProcessor.VERDICT_ANALYZING;
+            latestNyquistRatio = 0.0f;
             latestLiveBpm = 0.0f;
             latestKeyLabel = "--";
             latestCamelot = "--";
@@ -758,7 +817,8 @@ public class AudioFxEngine {
             bassBoostPercent = Math.max(0, Math.min(MAX_BASS_PERCENT,
                     prefs.getInt(KEY_BASS_V2_PERCENT, currentPreset.getDefaultBassSliderPercent())));
             virtualizerPercent = Math.max(0, Math.min(100, prefs.getInt(KEY_VIRTUALIZER_PERCENT, 45)));
-            loudnessPercent = Math.max(0, Math.min(100, prefs.getInt(KEY_LOUDNESS_PERCENT, 10)));
+            loudnessPercent = Math.max(LOUDNESS_MIN_PERCENT, Math.min(LOUDNESS_MAX_PERCENT,
+                    prefs.getInt(KEY_LOUDNESS_PERCENT, LOUDNESS_DEFAULT_PERCENT)));
             balancePercent = Math.max(-100, Math.min(100, prefs.getInt(KEY_BALANCE_PERCENT, 0)));
             spatial8dEnabled = prefs.getBoolean(KEY_SPATIAL_8D, false);
             crossfadeSeconds = Math.max(0, Math.min(10, prefs.getInt(KEY_CROSSFADE_SEC, 0)));
@@ -780,7 +840,8 @@ public class AudioFxEngine {
             noiseGateEnabled = prefs.getBoolean(KEY_NOISE_GATE, true);
             noiseReductionEnabled = prefs.getBoolean(KEY_NOISE_REDUCTION, true);
             purificationBassBoostDb = clamp(prefs.getFloat(KEY_PURIFY_BASS_DB, 3.0f), 0f, 12f);
-            trebleClarityDb = clamp(prefs.getFloat(KEY_TREBLE_CLARITY_DB, 2.5f), 0f, 12f);
+            trebleClarityDb = clamp(prefs.getFloat(KEY_TREBLE_CLARITY_DB, TREBLE_CLARITY_DEFAULT_DB),
+                    TREBLE_CLARITY_MIN_DB, TREBLE_CLARITY_MAX_DB);
             stereoWidthPercent = Math.max(0, Math.min(200, prefs.getInt(KEY_STEREO_WIDTH_PCT, 120)));
             limiterCeilingDb = clamp(prefs.getFloat(KEY_LIMITER_DB, -1.0f), -12f, 0f);
             autoGainEnabled = prefs.getBoolean(KEY_AUTO_GAIN, true);
@@ -1250,8 +1311,10 @@ public class AudioFxEngine {
                 @Override
                 public void onWaveFormDataCapture(Visualizer v, byte[] waveform, int samplingRate) {
                     AudioAnalyzer analyzer = proAudioAnalyzer;
-                    if (analyzer != null && playbackPlaying) {
-                        analyzer.onVisualizerFallbackWaveform(waveform, samplingRate);
+                    if (analyzer != null && playbackPlaying && waveform != null) {
+                        // The framework owns/reuses this buffer; hand the
+                        // analyzer its own copy, never the live array.
+                        analyzer.onVisualizerFallbackWaveform(waveform.clone(), samplingRate);
                     }
                 }
 
@@ -1266,6 +1329,10 @@ public class AudioFxEngine {
                     if (fft == null || fft.length < 4 || (listener == null && rich == null)) {
                         return;
                     }
+                    // Snapshot: the framework may reuse/overwrite the FFT
+                    // buffer as soon as this callback returns (or from
+                    // another capture), so never process the live array.
+                    fft = fft.clone();
                     int barCount = 42;
                     reusableBarBufferIdx ^= 1;
                     float[] bars = reusableVisualizerBars[reusableBarBufferIdx];
@@ -1334,7 +1401,7 @@ public class AudioFxEngine {
                     // dynamics come from ProAudioAnalyzer when PCM tap or waveform capture is active.
                     // No LUFS/Crest invention from FFT norm: sentinel values,
                     // displays must show "-- EST" while latestMetricsEstimated.
-                    latestLufsShortTerm = -60f;
+                    latestLufsShortTerm = AudioSpectrumTapProcessor.DBFS_FLOOR;
                     latestCrestFactorDb = 0f;
                     latestPhaseCorrelation = Float.NaN; // mono FFT: undefined, not 0
                     // Relative EST bass level (same declared mapping);
@@ -1371,12 +1438,16 @@ public class AudioFxEngine {
                             latestBand10Db[band] = latestBand10Db[band] * 0.85f + dbVal * 0.15f;
                         }
                     }
+                    // Dispatch a copy: the double-buffered bars array is
+                    // overwritten by a later capture, so a listener that
+                    // retains/posts it would read torn/future data.
+                    float[] barsCopy = bars.clone();
                     if (rich != null) {
                         float estLevel = AudioSpectrumTapProcessor.vuDbToScaleNorm(masterEstDb);
                         float estBassLevel = AudioSpectrumTapProcessor.bassDbToScaleNorm(estDb);
-                        rich.onSpectrumFrame(bars, energy, estLevel, estLevel, estBassLevel, treble, audioTapProcessor.getSampleRateHz());
+                        rich.onSpectrumFrame(barsCopy, energy, estLevel, estLevel, estBassLevel, treble, audioTapProcessor.getSampleRateHz());
                     } else if (listener != null) {
-                        listener.onSpectrumData(bars, energy);
+                        listener.onSpectrumData(barsCopy, energy);
                     }
                 }
             }, captureRate, true, true);
@@ -1517,20 +1588,26 @@ public class AudioFxEngine {
     /** True for 200 ms after the limiter engaged. Use for a yellow LIM LED. */
     public boolean isLatestLimiterActive() { return SystemClock.uptimeMillis() < limiterHoldUntilMs; }
     public int getLatestBitDepth() { return latestBitDepth; }
-    public int getLatestSampleRateHz() { return audioTapProcessor != null ? audioTapProcessor.getSampleRateHz() : 44100; }
+    /** 0 = unknown until the tap is configured with a real PCM format. */
+    public int getLatestSampleRateHz() { return audioTapProcessor != null ? audioTapProcessor.getSampleRateHz() : 0; }
     public float getLiveCompReductionDb() { return dspAudioProcessor.getLiveCompReductionDb(); }
     public float getLiveLimitingDb() { return dspAudioProcessor.getLiveLimitingDb(); }
     /** Ceiling actually enforced: user knob clamped by the -1dBTP (-1.5 BT) safety cap. */
     public float getEffectiveLimiterCeilingDb() { return dspAudioProcessor.getEffectiveCeilingDb(); }
     /** Automatic preamp compensation (dB taken off before boost) / makeup restored after. */
     public float getLivePreampCompDb() { return dspAudioProcessor.getLivePreampCompDb(); }
+    /** Measured RMS entering the DSP chain, dBFS (-90 = silence/unknown). */
+    public float getLiveInputRmsDbfs() { return dspAudioProcessor.getLiveInputRmsDbfs(); }
+    /** Measured RMS leaving the DSP chain, dBFS (-90 = silence/unknown). */
+    public float getLiveOutputRmsDbfs() { return dspAudioProcessor.getLiveOutputRmsDbfs(); }
     public float getLiveMakeupDb() { return dspAudioProcessor.getLiveMakeupDb(); }
     /** Fixed DSP latency (~11ms: sub-band + broadband look-ahead); already inside tap timestamps. */
     public float getDspLatencyMs() { return dspAudioProcessor.getDspLatencyMs(); }
     /** Total protection GR, positive dB: peak-hold (18dB/s decay) of the exact
      *  sum of protection stage GRs applied to each output sample (early + late
-     *  sub-band stages + broadband limiter + brickwall), also in master bypass.
-     *  This is the honest ANTI-CRACKLE PROTECT readout; user dynamics and static
+     *  sub-band stages + broadband limiter + brickwall); zero in master
+     *  bypass (true passthrough, no limiter). This is the honest
+     *  ANTI-CRACKLE PROTECT readout; user dynamics and static
      *  gain staging are reported separately. */
     public float getLiveLimiterGainReductionDb() { return dspAudioProcessor.getLiveLimiterGainReductionDb(); }
     /** Broadband limiter + brickwall GR only (peak-hold, positive dB). */
@@ -1633,11 +1710,22 @@ public class AudioFxEngine {
     public int getLatestEstimatedCutoffHz() { return latestEstimatedCutoffHz; }
     public String getLatestLosslessVerdict() { return latestLosslessVerdict; }
     public String evaluateTrackLosslessVerdict(com.powermusic.model.Track track) {
+        // No fresh HF probe (silence / not enough samples): unknown, never
+        // a verdict carried over from a previous track or invented ratios.
+        if (AudioSpectrumTapProcessor.VERDICT_ANALYZING.equals(latestLosslessVerdict)
+                || audioTapProcessor.getHfProbeSampleCount() < 4) {
+            return AudioSpectrumTapProcessor.VERDICT_ANALYZING;
+        }
         if (track == null) return latestLosslessVerdict;
-        // No invented hf19 ratio (was 0.65*hf16): only the tap's measured
-        // verdict is defensible; a track-level re-evaluation without measured
-        // hf16/hf19 would be a heuristic claim, so report ANALYZING instead.
-        return latestLosslessVerdict;
+        // Re-evaluate the tap's MEASURED hf16/hf19 ratios against the
+        // track's real container: an MP3/AAC/OGG can never be classified
+        // PURE LOSSLESS, and only a known lossless container can.
+        String format = track.getFormat() + " " + track.getMimeType();
+        return AudioSpectrumTapProcessor.analyzeLosslessVerdict(
+                getLatestSampleRateHz(), getLatestBitDepth(), format,
+                track.getBitrateKbps(),
+                audioTapProcessor.getSmoothHf16Ratio(),
+                audioTapProcessor.getSmoothHf19Ratio());
     }
     public synchronized boolean hasRefProfile() { return hasRefProfile; }
     public synchronized boolean isRefMatchEnabled() { return refMatchEnabled; }
@@ -1722,7 +1810,8 @@ public class AudioFxEngine {
     }
 
     public synchronized void setLoudnessPercent(int percent) {
-        this.loudnessPercent = Math.max(0, Math.min(100, percent));
+        this.loudnessPercent = Math.max(LOUDNESS_MIN_PERCENT,
+                Math.min(LOUDNESS_MAX_PERCENT, percent));
         saveState();
         applyEffectsToHardware();
     }
@@ -1800,7 +1889,7 @@ public class AudioFxEngine {
     }
 
     public synchronized void setTrebleClarityDb(float db) {
-        this.trebleClarityDb = clamp(db, 0f, 12f);
+        this.trebleClarityDb = clamp(db, TREBLE_CLARITY_MIN_DB, TREBLE_CLARITY_MAX_DB);
         invalidateQuickBase();
         saveState();
         syncDspProcessorParams();
@@ -2359,7 +2448,8 @@ public class AudioFxEngine {
                 }
                 bassBoostPercent = prefs.getInt(targetPrefix + "bass", bassBoostPercent);
                 virtualizerPercent = prefs.getInt(targetPrefix + "virt", virtualizerPercent);
-                loudnessPercent = prefs.getInt(targetPrefix + "loudness", loudnessPercent);
+                loudnessPercent = Math.max(LOUDNESS_MIN_PERCENT, Math.min(LOUDNESS_MAX_PERCENT,
+                        prefs.getInt(targetPrefix + "loudness", loudnessPercent)));
                 balancePercent = prefs.getInt(targetPrefix + "balance", balancePercent);
                 spatial8dEnabled = prefs.getBoolean(targetPrefix + "spatial8d", spatial8dEnabled);
                 gainLDb = clamp(prefs.getFloat(targetPrefix + "gain_l", gainLDb), -12f, 18f);
@@ -2369,7 +2459,8 @@ public class AudioFxEngine {
                 noiseGateEnabled = prefs.getBoolean(targetPrefix + "noise_gate", noiseGateEnabled);
                 noiseReductionEnabled = prefs.getBoolean(targetPrefix + "noise_red", noiseReductionEnabled);
                 purificationBassBoostDb = prefs.getFloat(targetPrefix + "purify_bass", purificationBassBoostDb);
-                trebleClarityDb = prefs.getFloat(targetPrefix + "treble_clarity", trebleClarityDb);
+                trebleClarityDb = clamp(prefs.getFloat(targetPrefix + "treble_clarity", trebleClarityDb),
+                        TREBLE_CLARITY_MIN_DB, TREBLE_CLARITY_MAX_DB);
                 stereoWidthPercent = prefs.getInt(targetPrefix + "stereo_width", stereoWidthPercent);
                 limiterCeilingDb = prefs.getFloat(targetPrefix + "limiter", limiterCeilingDb);
                 autoGainEnabled = prefs.getBoolean(targetPrefix + "auto_gain", autoGainEnabled);
@@ -2555,7 +2646,10 @@ public class AudioFxEngine {
                     eqEnabled,
                     bassActive,
                     tubeEnabled ? tubeDrivePercent : 0,
-                    tapeWarmthPercent,
+                    // Tape warmth only exists inside the tube stage
+                    // (DSP: localTubeOn && tape > 4); never feed THD a
+                    // tape term while the tube is off.
+                    (tubeEnabled && tapeWarmthPercent > 4) ? tapeWarmthPercent : 0,
                     liveLimDb,
                     extraStagesActive,
                     liveHardwareOutputKey
@@ -2663,9 +2757,12 @@ public class AudioFxEngine {
     private void applyEffectsToHardware() {
         syncDspProcessorParams();
         // Software NeonDspAudioProcessor runs sample-accurate 64-bit Biquad + Lookahead Limiter inside ExoPlayer.
-        // Release overlapping Android vendor Equalizer/BassBoost/Virtualizer/LoudnessEnhancer handles when
-        // software DSP is active so AudioFlinger never attaches redundant effects to Bluetooth/AudioTrack sessions.
-        boolean hwFxActive = eqEnabled && !masterBypass && !isDspActive();
+        // Android vendor Equalizer/BassBoost/Virtualizer/LoudnessEnhancer handles attach ONLY
+        // when the EQ group is requested and no non-EQ software stage is active
+        // (shouldUseHardwareFx); otherwise they are released so AudioFlinger never
+        // attaches redundant effects to Bluetooth/AudioTrack sessions. The old
+        // condition eqEnabled && !isDspActive() was logically impossible.
+        boolean hwFxActive = shouldUseHardwareFx();
         if (!hwFxActive) {
             releaseHardwareFxHandlesOnly();
             lastHwFxApplied = false;

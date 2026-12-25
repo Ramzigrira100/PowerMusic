@@ -104,7 +104,7 @@ public class SpeakerMetricsView extends View {
     private LinearGradient freqAreaGrad;
 
     private float density = 1f;
-    private UiStyleMode themeSkin = UiStyleMode.NEON_COSMIC;
+    private UiStyleMode themeSkin = UiStyleMode.NEON_WAVE_V2;
     private boolean isLightSkin = false;
     private int accentPrimary = 0xFF35E0FF;
     private int accentSecondary = 0xFFFF4FD8;
@@ -246,7 +246,7 @@ public class SpeakerMetricsView extends View {
         freqLinePaint.setStrokeJoin(Paint.Join.ROUND);
 
         freqFillPaint.setStyle(Paint.Style.FILL);
-        setThemeSkin(UiStyleMode.NEON_COSMIC);
+        setThemeSkin(UiStyleMode.NEON_WAVE_V2);
     }
 
     public void setTargetFps(int fps) {
@@ -277,7 +277,7 @@ public class SpeakerMetricsView extends View {
     }
 
     public void setThemeSkin(@Nullable UiStyleMode mode) {
-        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         this.themeSkin = safe;
         this.isLightSkin = !safe.isDarkCanvas;
         if (safe == UiStyleMode.AMBER_EMBER) {

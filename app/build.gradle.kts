@@ -10,8 +10,8 @@ android {
     applicationId = "com.powermusic.remix"
     minSdk = 24
     targetSdk = 36
-    versionCode = 86
-    versionName = "6.2.24"
+    versionCode = 87
+    versionName = "6.2.25"
 
   }
 
@@ -59,7 +59,6 @@ android {
 dependencies {
   implementation(libs.androidx.appcompat)
   implementation(libs.material)
-  implementation(libs.androidx.constraintlayout)
   implementation(libs.androidx.recyclerview)
   implementation(libs.androidx.activity)
   implementation(libs.androidx.core.ktx)

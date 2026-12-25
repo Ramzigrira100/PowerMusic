@@ -9,7 +9,6 @@ import android.content.SharedPreferences;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.PowerManager;
-import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.WindowManager;
 import androidx.annotation.NonNull;
@@ -50,6 +49,7 @@ public final class DeviceResourceOptimizer {
     }
 
     public static final class DeviceTelemetry {
+        /** 0 = unknown (not measured), never an invented default. */
         public final long totalRamMb;
         public final long availRamMb;
         public final int appHeapUsedPercent;
@@ -58,7 +58,9 @@ public final class DeviceResourceOptimizer {
         public final boolean isPowerSaveMode;
         public final boolean isThermalThrottled;
         public final int cpuCores;
+        /** 0 = unknown. */
         public final int displayRefreshHz;
+        /** -1 = unknown. */
         public final int batteryPercent;
         public final boolean isCharging;
         public final EffectiveTier effectiveTier;
@@ -207,8 +209,8 @@ public final class DeviceResourceOptimizer {
 
     @NonNull
     private DeviceTelemetry computeTelemetryUncached() {
-        long totalRamMb = 4096L;
-        long availRamMb = 1536L;
+        long totalRamMb = 0L;
+        long availRamMb = 0L;
         boolean lowRam = false;
         boolean sysLowMem = false;
 
@@ -247,7 +249,7 @@ public final class DeviceResourceOptimizer {
 
         int refreshHz = detectDisplayRefreshHz();
 
-        int batteryPct = 100;
+        int batteryPct = -1;
         boolean charging = false;
         try {
             Intent battStatus = appContext.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -279,15 +281,17 @@ public final class DeviceResourceOptimizer {
                     || thermalThrottled
                     || lowRam
                     || sysLowMem
-                    || availRamMb < 450L
+                    || (availRamMb > 0L && availRamMb < 450L)
                     || heapUsedPct >= 85
-                    || (!charging && batteryPct <= 15)) {
+                    || (!charging && batteryPct >= 0 && batteryPct <= 15)) {
                 tier = EffectiveTier.POWER_SAVER;
             } else if (totalRamMb >= 5500L
                     && availRamMb >= 1400L
                     && cpuCores >= 6
                     && heapUsedPct < 65
                     && (charging || batteryPct > 30)) {
+                // batteryPct unknown (-1) fails the >30 test: HIGH tier is
+                // only claimed on measured facts.
                 tier = EffectiveTier.HIGH;
             } else {
                 tier = EffectiveTier.BALANCED;
@@ -322,12 +326,8 @@ public final class DeviceResourceOptimizer {
                     }
                 }
             }
-            DisplayMetrics dm = appContext.getResources().getDisplayMetrics();
-            if (dm != null && dm.densityDpi > 0) {
-                return 60;
-            }
         } catch (Throwable ignored) {}
-        return 60;
+        return 0; // unknown; displays must show "--", not an invented 60 Hz
     }
 
     /**
@@ -411,10 +411,21 @@ public final class DeviceResourceOptimizer {
         return Math.max(64, Math.min(cap, requestedPx));
     }
 
-    public boolean shouldUseAudioOffload(boolean eqEnabled) {
+    /**
+     * Audio offload hands decoding+rendering to hardware and bypasses the
+     * whole PCM chain: every DSP stage, the safety limiter, hardware
+     * AudioEffects and the spectrum tap. It may therefore engage ONLY when
+     * nothing at all would be bypassed.
+     *
+     * @param dspOrLimiterActive true if any DSP stage or the limiter is in
+     *        the path (AudioFxEngine.isDspActive(): true whenever not in
+     *        master-bypass passthrough, because the limiter is always on
+     *        while DSP is engaged). The old eqEnabled-only check let
+     *        offload silently skip loudness/treble/comp/auto-gain/limiter.
+     */
+    public boolean shouldUseAudioOffload(boolean dspOrLimiterActive) {
         if (!audioOffloadPreferred) return false;
-        // Keep offload disabled whenever EQ/Bass DSP is enabled so sliders and BassBoost always work reliably
-        return !eqEnabled;
+        return !dspOrLimiterActive;
     }
 
     /**

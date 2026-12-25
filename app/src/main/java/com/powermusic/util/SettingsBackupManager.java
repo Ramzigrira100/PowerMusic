@@ -23,7 +23,9 @@ import org.json.JSONObject;
  */
 public final class SettingsBackupManager {
     private static final String TAG = "SettingsBackupManager";
-    public static final int MAX_BACKUP_JSON_CHARS = 2 * 1024 * 1024;
+    public static final int MAX_BACKUP_JSON_CHARS = 8 * 1024 * 1024;
+    /** Backup format version written by exportBackupJson. */
+    public static final int BACKUP_VERSION = 2;
     public static final int MAX_IMPORTED_PLAYLISTS = 100;
     public static final int MAX_TRACKS_PER_PLAYLIST = 2000;
     public static final int MAX_PLAYLIST_NAME_LEN = 120;
@@ -39,7 +41,7 @@ public final class SettingsBackupManager {
 
         JSONObject root = new JSONObject();
         try {
-            root.put("version", 2);
+            root.put("version", BACKUP_VERSION);
             root.put("app", "PowerMusic");
             
             root.put("uiStyle", new UiStylePreferences(context).getActiveStyle().key);
@@ -102,27 +104,46 @@ public final class SettingsBackupManager {
             if (BuildConfig.DEBUG) Log.w(TAG, "backup export failed", e);
             return "";
         }
-        return root.toString();
+        String json = root.toString();
+        if (json.length() > MAX_BACKUP_JSON_CHARS) {
+            // A file our own importer would reject must not be reported as a
+            // successful backup.
+            if (BuildConfig.DEBUG) Log.w(TAG, "backup export exceeds import size limit");
+            return "";
+        }
+        return json;
     }
 
     /** Outcome of an import: how many playlists were restored vs. rejected (limit/corrupt). */
     public static final class ImportResult {
         public final boolean success;
         public final int playlistsImported;
+        /** Playlists not created: limit reached or unreadable entry. */
         public final int playlistsSkipped;
+        /** Playlists already present (same id, or same name + track set):
+         *  re-importing a backup never duplicates them. */
+        public final int playlistsDuplicated;
 
         ImportResult(boolean success, int playlistsImported, int playlistsSkipped) {
+            this(success, playlistsImported, playlistsSkipped, 0);
+        }
+
+        ImportResult(boolean success, int playlistsImported, int playlistsSkipped,
+                     int playlistsDuplicated) {
             this.success = success;
             this.playlistsImported = playlistsImported;
             this.playlistsSkipped = playlistsSkipped;
+            this.playlistsDuplicated = playlistsDuplicated;
         }
     }
 
     private static final class ParsedPlaylist {
+        final String id;
         final String name;
         final Set<String> trackIds;
 
-        ParsedPlaylist(String name, Set<String> trackIds) {
+        ParsedPlaylist(String id, String name, Set<String> trackIds) {
+            this.id = id;
             this.name = name;
             this.trackIds = trackIds;
         }
@@ -147,6 +168,23 @@ public final class SettingsBackupManager {
             JSONObject root = new JSONObject(jsonText);
             String appTag = root.optString("app", "");
             if (!appTag.isEmpty() && !"PowerMusic".equals(appTag) && !"NeonWave".equals(appTag)) {
+                return new ImportResult(false, 0, 0);
+            }
+            if (root.has("version")) {
+                Object versionValue = root.get("version");
+                if (!(versionValue instanceof Number)
+                        || ((Number) versionValue).intValue() < 1
+                        || ((Number) versionValue).intValue() > BACKUP_VERSION) {
+                    // A newer/unknown format must not be half-applied and
+                    // then reported as a successful restore.
+                    return new ImportResult(false, 0, 0);
+                }
+            }
+            boolean hasAudioSection = root.optJSONObject("audioFx") != null;
+            boolean hasPlaylistsSection = root.optJSONArray("playlists") != null;
+            boolean hasUiStyleSection = !root.optString("uiStyle", "").trim().isEmpty();
+            if (!hasAudioSection && !hasPlaylistsSection && !hasUiStyleSection) {
+                // Nothing recognisable to restore: not a successful import.
                 return new ImportResult(false, 0, 0);
             }
             // ---- Validation phase: no mutation below this line may fail on bad input ----
@@ -193,31 +231,53 @@ public final class SettingsBackupManager {
                             }
                         }
                     }
-                    parsedPlaylists.add(new ParsedPlaylist(name, ids));
+                    String playlistId = pObj.optString("id", "")
+                            .replaceAll("[\\p{Cntrl}]", "")
+                            .trim();
+                    if (playlistId.length() > 128) playlistId = "";
+                    parsedPlaylists.add(new ParsedPlaylist(playlistId, name, ids));
                 }
             }
             // ---- Apply phase ----
             AudioFxEngine fx = AudioFxEngine.getInstance();
             fx.init(context);
 
+            boolean appliedAnything = false;
             JSONObject audio = root.optJSONObject("audioFx");
             if (audio != null) {
+                // Missing fields keep the CURRENT value: an absent field in
+                // the backup must never reset a setting to an invented
+                // default.
                 if (audio.has("customBandGainsDb")) {
                     JSONArray custom = audio.getJSONArray("customBandGainsDb");
-                    float[] arr = new float[AudioFxEngine.UI_BAND_COUNT];
+                    float[] arr = fx.getSavedCustomBandGainsDb();
+                    if (arr.length != AudioFxEngine.UI_BAND_COUNT) {
+                        float[] resized = new float[AudioFxEngine.UI_BAND_COUNT];
+                        System.arraycopy(arr, 0, resized, 0,
+                                Math.min(arr.length, resized.length));
+                        arr = resized;
+                    }
                     for (int i = 0; i < Math.min(arr.length, custom.length()); i++) {
-                        double raw = custom.optDouble(i, 0.0);
-                        if (Double.isNaN(raw) || Double.isInfinite(raw)) {
-                            arr[i] = 0f;
-                        } else {
+                        double raw = custom.optDouble(i, arr[i]);
+                        if (!Double.isNaN(raw) && !Double.isInfinite(raw)) {
                             arr[i] = Math.max(-15f, Math.min(15f, (float) raw));
                         }
                     }
                     fx.setCustomBandGainsDirect(arr);
                 }
-                EqPreset preset = EqPreset.fromKey(audio.optString("preset", EqPreset.ELECTRONIC.getKey())
-                        .trim().toLowerCase(java.util.Locale.US));
-                fx.applyPreset(preset);
+                if (audio.has("preset")) {
+                    // Only a known preset key is applied; an unknown/missing
+                    // one must not silently switch the user to ELECTRONIC.
+                    String presetKey = audio.optString("preset", "")
+                            .trim().toLowerCase(java.util.Locale.US);
+                    for (EqPreset candidate : EqPreset.values()) {
+                        if (candidate.getKey().equals(presetKey)
+                                || candidate.name().equalsIgnoreCase(presetKey)) {
+                            fx.applyPreset(candidate);
+                            break;
+                        }
+                    }
+                }
                 if (audio.has("bandGainsDb")) {
                     // Restore the exact exported UI curve when it differs from the preset
                     // (previously exported but silently dropped on import).
@@ -233,24 +293,24 @@ public final class SettingsBackupManager {
                         }
                     }
                 }
-                fx.setEqEnabled(audio.optBoolean("eqEnabled", true));
+                fx.setEqEnabled(audio.optBoolean("eqEnabled", fx.isEqEnabled()));
                 fx.setBassBoostPercent(clampInt(audio.optInt("bassPercent", fx.getBassBoostPercent()), 0, 200));
                 fx.setVirtualizerPercent(clampInt(audio.optInt("virtualizerPercent", fx.getVirtualizerPercent()), 0, 100));
                 fx.setLoudnessPercent(clampInt(audio.optInt("loudnessPercent", fx.getLoudnessPercent()), 0, 100));
-                fx.setBalancePercent(clampInt(audio.optInt("balancePercent", 0), -100, 100));
-                fx.setSpatial8dEnabled(audio.optBoolean("spatial8dEnabled", false));
-                fx.setCrossfadeSeconds(clampInt(audio.optInt("crossfadeSeconds", 0), 0, 10));
-                fx.setAutoDeviceEqEnabled(audio.optBoolean("autoDeviceEqEnabled", true));
-                fx.setHapticBassEnabled(audio.optBoolean("hapticBassEnabled", false));
-                fx.setEdgeGlowEnabled(audio.optBoolean("edgeGlowEnabled", true));
-                fx.setAutoBalanceEnabled(audio.optBoolean("autoBalanceEnabled", true));
-                fx.setNightWhisperEnabled(audio.optBoolean("nightWhisperEnabled", false));
-                fx.setBeatSyncedCrossfadeEnabled(audio.optBoolean("beatSyncedCrossfadeEnabled", true));
-                fx.setAmbientClarityPercent(clampInt(audio.optInt("ambientClarityPercent", 0), 0, 100));
+                fx.setBalancePercent(clampInt(audio.optInt("balancePercent", fx.getBalancePercent()), -100, 100));
+                fx.setSpatial8dEnabled(audio.optBoolean("spatial8dEnabled", fx.isSpatial8dEnabled()));
+                fx.setCrossfadeSeconds(clampInt(audio.optInt("crossfadeSeconds", fx.getCrossfadeSeconds()), 0, 10));
+                fx.setAutoDeviceEqEnabled(audio.optBoolean("autoDeviceEqEnabled", fx.isAutoDeviceEqEnabled()));
+                fx.setHapticBassEnabled(audio.optBoolean("hapticBassEnabled", fx.isHapticBassEnabled()));
+                fx.setEdgeGlowEnabled(audio.optBoolean("edgeGlowEnabled", fx.isEdgeGlowEnabled()));
+                fx.setAutoBalanceEnabled(audio.optBoolean("autoBalanceEnabled", fx.isAutoBalanceEnabled()));
+                fx.setNightWhisperEnabled(audio.optBoolean("nightWhisperEnabled", fx.isNightWhisperEnabled()));
+                fx.setBeatSyncedCrossfadeEnabled(audio.optBoolean("beatSyncedCrossfadeEnabled", fx.isBeatSyncedCrossfadeEnabled()));
+                fx.setAmbientClarityPercent(clampInt(audio.optInt("ambientClarityPercent", fx.getAmbientClarityPercent()), 0, 100));
                 fx.setStemMix(
-                        clampInt(audio.optInt("stemVoiceFocusPercent", 100), 0, 150),
-                        clampInt(audio.optInt("stemInstrumentalPercent", 100), 0, 150),
-                        clampInt(audio.optInt("stemSubBassPercent", 100), 0, 150));
+                        clampInt(audio.optInt("stemVoiceFocusPercent", fx.getStemVoiceFocusPercent()), 0, 150),
+                        clampInt(audio.optInt("stemInstrumentalPercent", fx.getStemInstrumentalPercent()), 0, 150),
+                        clampInt(audio.optInt("stemSubBassPercent", fx.getStemSubBassPercent()), 0, 150));
                 fx.setSubHarmonicPercent(clampInt(audio.optInt("subHarmonicPercent", fx.getSubHarmonicPercent()), 0, 100));
                 fx.setEqualLoudnessEnabled(audio.optBoolean("equalLoudnessEnabled", fx.isEqualLoudnessEnabled()));
                 fx.setBassMonoMakerEnabled(audio.optBoolean("bassMonoMakerEnabled", fx.isBassMonoMakerEnabled()));
@@ -259,28 +319,80 @@ public final class SettingsBackupManager {
                         audio.optString("truePeakGuardMode", fx.getTruePeakGuardMode())));
                 fx.setSpectralNotchGuardEnabled(audio.optBoolean("spectralNotchGuardEnabled", fx.isSpectralNotchGuardEnabled()));
                 fx.setEarFatigueGuardEnabled(audio.optBoolean("earFatigueGuardEnabled", fx.isEarFatigueGuardEnabled()));
+                appliedAnything = hasAnyKnownAudioKey(audio);
             }
 
-            String uiStyleKey = root.optString("uiStyle", "");
+            String uiStyleKey = root.optString("uiStyle", "").trim();
             if (!uiStyleKey.isEmpty()) {
-                new UiStylePreferences(context).setActiveStyle(UiStyleMode.fromKey(uiStyleKey));
+                for (UiStyleMode candidate : UiStyleMode.values()) {
+                    if (candidate.key.equals(uiStyleKey)) {
+                        new UiStylePreferences(context).setActiveStyle(candidate);
+                        appliedAnything = true;
+                        break;
+                    }
+                }
             }
 
             PlaylistRepository repo = new PlaylistRepository(context);
+            List<Playlist> existingPlaylists = new ArrayList<>(repo.getPlaylists());
             int importedPlaylists = 0;
+            int duplicatedPlaylists = 0;
             for (ParsedPlaylist parsed : parsedPlaylists) {
-                if (repo.createPlaylistWithTracks(parsed.name, parsed.trackIds) != null) {
+                boolean duplicate = false;
+                for (Playlist existing : existingPlaylists) {
+                    boolean sameId = !parsed.id.isEmpty() && parsed.id.equals(existing.getId());
+                    boolean sameNameAndTracks = parsed.name.equalsIgnoreCase(existing.getName())
+                            && parsed.trackIds.equals(new LinkedHashSet<>(existing.getTrackIds()));
+                    if (sameId || sameNameAndTracks) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (duplicate) {
+                    duplicatedPlaylists++;
+                    continue;
+                }
+                Playlist created = repo.createPlaylistWithTracks(
+                        parsed.name, parsed.trackIds,
+                        parsed.id.isEmpty() ? null : parsed.id);
+                if (created != null) {
                     importedPlaylists++;
+                    existingPlaylists.add(created);
                 } else {
                     // Limit reached or stored data corrupt: counted, never merged elsewhere.
                     skippedPlaylists++;
                 }
             }
-            return new ImportResult(true, importedPlaylists, skippedPlaylists);
+            // Success only when something was actually restored, or the
+            // backup's playlists were already present. A backup whose every
+            // playlist was skipped (limit/corrupt) is a failure, with the
+            // counts preserved for the UI message.
+            boolean success = appliedAnything || importedPlaylists > 0 || duplicatedPlaylists > 0;
+            return new ImportResult(success, importedPlaylists, skippedPlaylists, duplicatedPlaylists);
         } catch (Throwable e) {
             if (BuildConfig.DEBUG) Log.w(TAG, "backup import failed", e);
             return new ImportResult(false, 0, 0);
         }
+    }
+
+    private static boolean hasAnyKnownAudioKey(JSONObject audio) {
+        String[] knownKeys = {
+                "customBandGainsDb", "bandGainsDb", "preset", "eqEnabled",
+                "bassPercent", "virtualizerPercent", "loudnessPercent",
+                "balancePercent", "spatial8dEnabled", "crossfadeSeconds",
+                "autoDeviceEqEnabled", "hapticBassEnabled", "edgeGlowEnabled",
+                "autoBalanceEnabled", "nightWhisperEnabled",
+                "beatSyncedCrossfadeEnabled", "ambientClarityPercent",
+                "stemVoiceFocusPercent", "stemInstrumentalPercent",
+                "stemSubBassPercent", "subHarmonicPercent",
+                "equalLoudnessEnabled", "bassMonoMakerEnabled",
+                "transientAttackPercent", "truePeakGuardMode",
+                "spectralNotchGuardEnabled", "earFatigueGuardEnabled"
+        };
+        for (String key : knownKeys) {
+            if (audio.has(key)) return true;
+        }
+        return false;
     }
 
     private static int clampInt(int v, int min, int max) {

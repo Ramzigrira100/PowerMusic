@@ -51,6 +51,7 @@ public final class HardwareFaceplateDrawables {
         final float strokeW = Math.max(1f, 1.4f * density);
         final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         fillPaint.setShader(shader);
+        fillPaint.setAlpha(196);
         final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(strokeW);
@@ -66,7 +67,8 @@ public final class HardwareFaceplateDrawables {
                 canvas.drawRoundRect(rect, radius, radius, borderPaint);
             }
 
-            @Override public void setAlpha(int alpha) { fillPaint.setAlpha(alpha); }
+            // Scale the built-in 196 fill alpha so 255 = as designed.
+            @Override public void setAlpha(int alpha) { fillPaint.setAlpha(alpha * 196 / 255); }
             @Override public void setColorFilter(@Nullable android.graphics.ColorFilter colorFilter) { fillPaint.setColorFilter(colorFilter); }
             @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
         };
@@ -94,6 +96,7 @@ public final class HardwareFaceplateDrawables {
         final float radius = 12f * density;
         final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         fillPaint.setShader(shader);
+        fillPaint.setAlpha(196);
         final Paint rimOuter = new Paint(Paint.ANTI_ALIAS_FLAG);
         rimOuter.setStyle(Paint.Style.STROKE);
         rimOuter.setStrokeWidth(Math.max(1.2f, 1.8f * density));
@@ -126,7 +129,8 @@ public final class HardwareFaceplateDrawables {
                 canvas.drawRoundRect(rect, Math.max(4f, radius - 3f * density), Math.max(4f, radius - 3f * density), rimInner);
             }
 
-            @Override public void setAlpha(int alpha) { fillPaint.setAlpha(alpha); }
+            // Scale the built-in 196 fill alpha so 255 = as designed.
+            @Override public void setAlpha(int alpha) { fillPaint.setAlpha(alpha * 196 / 255); }
             @Override public void setColorFilter(@Nullable android.graphics.ColorFilter colorFilter) { fillPaint.setColorFilter(colorFilter); }
             @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
         };
@@ -135,13 +139,13 @@ public final class HardwareFaceplateDrawables {
     public static Drawable createAmberChassisPlate(float density) {
         GradientDrawable outer = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFF282C33, 0xFF14161B, 0xFF0C0E12});
+                new int[]{0xC8282C33, 0xBE14161B, 0xCA0C0E12});
         outer.setCornerRadius(16f * density);
         outer.setStroke(Math.max(1, Math.round(1.2f * density)), 0x66FF6A1A);
 
         GradientDrawable inner = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFF181B21, 0xFF111318, 0xFF0A0C10});
+                new int[]{0xBA181B21, 0xB2111318, 0xC20A0C10});
         inner.setCornerRadius(14.5f * density);
         LayerDrawable ld = new LayerDrawable(new Drawable[]{outer, inner});
         int inset = Math.max(1, Math.round(1.5f * density));

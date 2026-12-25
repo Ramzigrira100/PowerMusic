@@ -1,6 +1,8 @@
 package com.powermusic.ui.adapter;
 
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,6 +24,10 @@ import com.google.android.material.imageview.ShapeableImageView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHolder> {
     private static final String PAYLOAD_PLAY_STATE = "payload_play_state";
@@ -34,6 +40,15 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
     }
 
     private final List<Track> items = new ArrayList<>();
+    /** DiffUtil runs here, never on the main thread (large libraries). */
+    private final ExecutorService diffExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "track-diff");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    /** Only the newest submitted list may be applied. */
+    private final AtomicInteger submitGeneration = new AtomicInteger(0);
     private final AudioLibraryRepository repository;
     private final OnTrackClickListener listener;
     private String currentTrackId = null;
@@ -41,7 +56,7 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
     private NeonPalette activePalette = NeonPalette.DEFAULT;
     private int cachedTextSecondary = 0;
     private int cachedTextPrimary = 0;
-    private UiStyleMode uiStyleMode = UiStyleMode.NEON_COSMIC;
+    private UiStyleMode uiStyleMode = UiStyleMode.NEON_WAVE_V2;
     private RecyclerView recyclerView;
 
     public TrackAdapter(AudioLibraryRepository repository, OnTrackClickListener listener) {
@@ -61,46 +76,68 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
         return hash;
     }
 
+    /**
+     * Computes the diff off the main thread and applies it on the main
+     * thread. Rapid submissions (search typing, filter switches) supersede
+     * each other: a stale diff is dropped, never dispatched against a list
+     * it was not computed from.
+     */
     public void submitList(List<Track> newTracks) {
         // Defensive copy: callers mutate and resubmit the same list instance.
-        List<Track> next = newTracks != null ? new ArrayList<>(newTracks) : new ArrayList<>();
-        // ID guard: identical IDs in identical order with identical row
-        // content is a no-op (the common re-submit on every refresh).
-        if (next.size() == items.size()) {
-            boolean identical = true;
-            for (int i = 0; i < next.size(); i++) {
-                if (!sameRowContent(items.get(i), next.get(i))) {
-                    identical = false;
-                    break;
+        final List<Track> next = newTracks != null ? new ArrayList<>(newTracks) : new ArrayList<>();
+        final List<Track> previous = new ArrayList<>(items);
+        final int generation = submitGeneration.incrementAndGet();
+        try {
+            diffExecutor.execute(() -> {
+                // ID/content guard: identical rows in identical order is a
+                // no-op (the common re-submit on every refresh).
+                if (next.size() == previous.size()) {
+                    boolean identical = true;
+                    for (int i = 0; i < next.size(); i++) {
+                        if (!sameRowContent(previous.get(i), next.get(i))) {
+                            identical = false;
+                            break;
+                        }
+                    }
+                    if (identical) return;
                 }
+                DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+                    @Override
+                    public int getOldListSize() {
+                        return previous.size();
+                    }
+
+                    @Override
+                    public int getNewListSize() {
+                        return next.size();
+                    }
+
+                    @Override
+                    public boolean areItemsTheSame(int oldPos, int newPos) {
+                        return Objects.equals(previous.get(oldPos).getId(), next.get(newPos).getId());
+                    }
+
+                    @Override
+                    public boolean areContentsTheSame(int oldPos, int newPos) {
+                        return sameRowContent(previous.get(oldPos), next.get(newPos));
+                    }
+                });
+                mainHandler.post(() -> {
+                    if (submitGeneration.get() != generation) return;
+                    items.clear();
+                    items.addAll(next);
+                    diff.dispatchUpdatesTo(this);
+                });
+            });
+        } catch (RejectedExecutionException e) {
+            // Executor shut down with the host: apply synchronously rather
+            // than silently keeping a stale list.
+            if (submitGeneration.get() == generation) {
+                items.clear();
+                items.addAll(next);
+                notifyDataSetChanged();
             }
-            if (identical) return;
         }
-        List<Track> previous = new ArrayList<>(items);
-        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
-            @Override
-            public int getOldListSize() {
-                return previous.size();
-            }
-
-            @Override
-            public int getNewListSize() {
-                return next.size();
-            }
-
-            @Override
-            public boolean areItemsTheSame(int oldPos, int newPos) {
-                return Objects.equals(previous.get(oldPos).getId(), next.get(newPos).getId());
-            }
-
-            @Override
-            public boolean areContentsTheSame(int oldPos, int newPos) {
-                return sameRowContent(previous.get(oldPos), next.get(newPos));
-            }
-        });
-        items.clear();
-        items.addAll(next);
-        diff.dispatchUpdatesTo(this);
     }
 
     private static boolean sameRowContent(Track a, Track b) {
@@ -174,7 +211,7 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
     }
 
     public void setUiStyleMode(UiStyleMode mode) {
-        UiStyleMode next = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode next = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (this.uiStyleMode == next) return;
         this.uiStyleMode = next;
         notifyVisibleRangeChanged(PAYLOAD_STYLE);

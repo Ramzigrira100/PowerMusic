@@ -47,6 +47,27 @@ public final class PermissionHelper {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    /**
+     * Optional permissions (playback notification, Bluetooth codec readout)
+     * that are currently missing on this API level. These are requested
+     * separately, once, in context (first playback / Bluetooth output) or
+     * from the permissions sheet on explicit user action -- never bundled
+     * with the audio-library request and never on every open.
+     */
+    public static String[] getOptionalMissingPermissions(Context context) {
+        List<String> missing = new ArrayList<>();
+        if (context == null) return new String[0];
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !hasNotificationPermission(context)) {
+            missing.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && !hasBluetoothConnectPermission(context)) {
+            missing.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        return missing.toArray(new String[0]);
+    }
+
     /** Audio library + microphone only (visualizer path); optional
      *  notification/Bluetooth permissions are never bundled into requests. */
     public static String[] getAudioAndRecordMissingPermissions(Context context) {
@@ -64,11 +85,11 @@ public final class PermissionHelper {
         if (ContextCompat.checkSelfPermission(context, audioPerm) != PackageManager.PERMISSION_GRANTED) {
             missing.add(audioPerm);
         }
-        // 6.2.21: notifications and BLUETOOTH_CONNECT are optional and are
-        // never bundled into permission requests. Bluetooth permission only
-        // gates reading the negotiated codec name (shown as Unknown without
-        // it); playback/meters never need it, so it is not requested at
-        // startup or from the generic grant button.
+        // Core permissions only: notifications and BLUETOOTH_CONNECT are
+        // optional and are never bundled into this request (see
+        // getOptionalMissingPermissions). Bluetooth permission only gates
+        // reading the negotiated codec name (shown as Unknown without it);
+        // playback/meters never need it.
         if (includeRecordAudio
                 && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {

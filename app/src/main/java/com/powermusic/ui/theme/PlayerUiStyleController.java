@@ -3,9 +3,12 @@ package com.powermusic.ui.theme;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
@@ -93,6 +96,10 @@ public class PlayerUiStyleController {
 
     // Shared host views
     private View rootScroll;
+    private ImageView skinWallpaperBg;
+    private View skinWallpaperScrim;
+    private UiStyleMode lastWallpaperMode;
+    private Bitmap wallpaperBitmap;
     private View headerRackPlate;
     private View meterRackPlate;
     private View heroPlayerCard;
@@ -209,6 +216,7 @@ public class PlayerUiStyleController {
 
     // 06 Magma Tube Rack views
     private View magmaStage;
+    private FourNewStagesHelper fourStagesHelper;
     private TextView magmaTitle;
     private TextView magmaArtist;
     private ImageButton magmaBtnFavorite;
@@ -394,6 +402,15 @@ public class PlayerUiStyleController {
     private float lastRmsDbfsShort = -60f;
     private float lastBassTypeIndex = 0f;
     private long lastAmberOledUpdateMs = 0L;
+    // Amber OLED readout cache keys (displayed-value quantization, so
+    // String.format/setText only run when the shown digits change).
+    private int lastAmberHzKey = Integer.MIN_VALUE;
+    private int lastAmberDbfsKey = Integer.MIN_VALUE;
+    private int lastAmberTpKey = Integer.MIN_VALUE;
+    private int lastAmberGrKey = Integer.MIN_VALUE;
+    private int lastAmberBtiKey = Integer.MIN_VALUE;
+    private int lastAmberBassKey = Integer.MIN_VALUE;
+    private int lastAmberSplKey = Integer.MIN_VALUE;
     private long lastProgressRemSec = -1L;
 
     private long lastProgressDurMs = -1L;
@@ -422,6 +439,8 @@ public class PlayerUiStyleController {
         this.equalizerView = equalizerView;
 
         rootScroll = activity.findViewById(R.id.root_scroll);
+        skinWallpaperBg = activity.findViewById(R.id.skin_wallpaper_bg);
+        skinWallpaperScrim = activity.findViewById(R.id.skin_wallpaper_scrim);
         headerRackPlate = activity.findViewById(R.id.header_rack_plate);
         meterRackPlate = activity.findViewById(R.id.meter_rack_plate);
         heroPlayerCard = activity.findViewById(R.id.hero_player_card);
@@ -1460,6 +1479,8 @@ public class PlayerUiStyleController {
                 magmaBtnShuffle, magmaBtnRepeat, magmaBtnFavorite, magmaBtnMore);
         wireSeekBar(magmaSeekBar, magmaCurrentTime);
         syncMagmaRackFromEngine();
+        fourStagesHelper = new FourNewStagesHelper(activity, fxEngine, callback);
+        fourStagesHelper.bind();
     }
 
     private void bindRetroVinylViews() {
@@ -1623,6 +1644,39 @@ public class PlayerUiStyleController {
         syncRetroKnobsFromSystemAndFx();
         syncHardwareStageKnobs();
         syncNeonWaveV2FromEngine();
+        applyPanelOpacity();
+    }
+
+    /**
+     * Applies the saved panel opacity to card/panel backgrounds under
+     * the scroll root so the skin wallpaper shows through. Only
+     * non-clickable containers with a background are faded: text,
+     * buttons, chips, seek bars and custom meter views stay solid.
+     * Safe to call after any background replacement.
+     */
+    public void applyPanelOpacity() {
+        applyPanelOpacityToRoot(rootScroll, prefs.getPanelOpacityPercent());
+    }
+
+    public static void applyPanelOpacityToRoot(@Nullable View root, int percent) {
+        if (root == null) return;
+        int alpha = Math.round(Math.max(20, Math.min(100, percent)) * 255f / 100f);
+        applyPanelAlphaRecursive(root, alpha, true);
+    }
+
+    private static void applyPanelAlphaRecursive(View view, int alpha, boolean isRoot) {
+        if (!isRoot && view instanceof ViewGroup && !view.isClickable()
+                && view.getBackground() != null) {
+            Drawable bg = view.getBackground().mutate();
+            if (bg != view.getBackground()) view.setBackground(bg);
+            bg.setAlpha(alpha);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyPanelAlphaRecursive(group.getChildAt(i), alpha, false);
+            }
+        }
     }
 
     private void updateStageVisibility() {
@@ -1654,6 +1708,7 @@ public class PlayerUiStyleController {
         if (liquidStage != null) {
             liquidStage.setVisibility(currentMode == UiStyleMode.LIQUID_GLASS ? View.VISIBLE : View.GONE);
         }
+        if (fourStagesHelper != null) fourStagesHelper.updateVisibility(currentMode);
 
         boolean eqVisible = !isNeonV2 && (currentMode.usesHeroPlayerStage() || showEqDeck);
         if (cardEqPresets != null) cardEqPresets.setVisibility(eqVisible ? View.VISIBLE : View.GONE);
@@ -1687,6 +1742,10 @@ public class PlayerUiStyleController {
             case AMBER_EMBER: stage = amberStage; insertIndex = 1; break;
             case MAGENTA_BIG_KNOB: stage = magentaStage; insertIndex = 1; break;
             case MAGMA_TUBE_RACK: stage = magmaStage; insertIndex = 1; break;
+            case PULSAR_STUDIO: stage = fourStagesHelper != null ? fourStagesHelper.pulsarStage : null; insertIndex = 1; break;
+            case ALA101_CONSOLE: stage = fourStagesHelper != null ? fourStagesHelper.alaStage : null; insertIndex = 1; break;
+            case DATAMIND_GRANULAR: stage = fourStagesHelper != null ? fourStagesHelper.datamindStage : null; insertIndex = 1; break;
+            case STANIC_BEAST: stage = fourStagesHelper != null ? fourStagesHelper.stanicStage : null; insertIndex = 1; break;
             case RETRO_VINYL: stage = retroStage; insertIndex = 1; break;
             case LIQUID_GLASS: stage = liquidStage; insertIndex = 1; break;
             default: break;
@@ -1745,10 +1804,6 @@ public class PlayerUiStyleController {
         if (presetAdapter != null) presetAdapter.setUiStyleMode(currentMode);
 
         if (currentMode == UiStyleMode.RETRO_VINYL) {
-            if (rootScroll != null) {
-                rootScroll.setTag(R.id.root_scroll, null);
-                rootScroll.setBackgroundResource(R.drawable.bg_retro_canvas);
-            }
             if (headerAppTitle != null) {
                 headerAppTitle.setText(R.string.app_name);
                 headerAppTitle.getPaint().setShader(null);
@@ -1796,10 +1851,6 @@ public class PlayerUiStyleController {
             if (headerEmblem3d != null) headerEmblem3d.setPaletteColors(0xFFD97706, 0xFFC25216, 0xFFF59E0B, true);
             if (signalWarningLampsView != null) signalWarningLampsView.setSkinMode(SignalWarningLampsView.SKIN_LIGHT_RETRO);
         } else if (currentMode == UiStyleMode.LIQUID_GLASS) {
-            if (rootScroll != null) {
-                rootScroll.setTag(R.id.root_scroll, null);
-                rootScroll.setBackgroundResource(R.drawable.bg_liquid_canvas);
-            }
             if (headerAppTitle != null) {
                 headerAppTitle.setText(R.string.app_name);
                 headerAppTitle.getPaint().setShader(null);
@@ -1983,6 +2034,120 @@ public class PlayerUiStyleController {
 
             applyDarkPalette(effectivePalette, density);
         }
+        applySkinWallpaper(currentMode);
+    }
+
+    private void applySkinWallpaper(@Nullable UiStyleMode mode) {
+        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
+        if (rootScroll != null) {
+            rootScroll.setTag(R.id.root_scroll, null);
+            rootScroll.setBackgroundColor(Color.TRANSPARENT);
+        }
+        if (skinWallpaperBg == null && skinWallpaperScrim == null) return;
+        if (safe == lastWallpaperMode) return;
+        lastWallpaperMode = safe;
+
+        int wallRes;
+        int[] scrimColors;
+        switch (safe) {
+            case POWER_3D:
+                wallRes = R.drawable.bg_wall_power_3d;
+                scrimColors = new int[]{0x3305060C, 0x52070814, 0x7A05060C};
+                break;
+            case PULSAR_STUDIO:
+                wallRes = R.drawable.bg_wall_amber_stage;
+                scrimColors = new int[]{0x3D120B04, 0x5C140D06, 0x850C0804};
+                break;
+            case ALA101_CONSOLE:
+                wallRes = R.drawable.bg_wall_ala101_dj;
+                scrimColors = new int[]{0x38051018, 0x5808141E, 0x80060D14};
+                break;
+            case AMBER_EMBER:
+                wallRes = R.drawable.bg_wall_amber_stage;
+                scrimColors = new int[]{0x3A140904, 0x58120A05, 0x800B0603};
+                break;
+            case MAGENTA_BIG_KNOB:
+                wallRes = R.drawable.bg_wall_magenta_guitar;
+                scrimColors = new int[]{0x38140614, 0x58140814, 0x800D050D};
+                break;
+            case MAGMA_TUBE_RACK:
+                wallRes = R.drawable.bg_wall_amber_stage;
+                scrimColors = new int[]{0x40120806, 0x5E100908, 0x850A0606};
+                break;
+            case DATAMIND_GRANULAR:
+                wallRes = R.drawable.bg_wall_datamind_violet;
+                scrimColors = new int[]{0x360A0614, 0x560B0716, 0x7E07050F};
+                break;
+            case STANIC_BEAST:
+                wallRes = R.drawable.bg_wall_stanic_emerald;
+                scrimColors = new int[]{0x3604120C, 0x5605100C, 0x7E040A08};
+                break;
+            case DARK_MINIMAL:
+                wallRes = R.drawable.bg_wall_oled_calm;
+                scrimColors = new int[]{0x4704050B, 0x6604060D, 0x8C020307};
+                break;
+            case RETRO_VINYL:
+                wallRes = R.drawable.bg_wall_retro_violin;
+                scrimColors = new int[]{0x8CF7ECE0, 0xA8F3E4D4, 0xBEEEDBC8};
+                break;
+            case LIQUID_GLASS:
+                wallRes = R.drawable.bg_wall_liquid_piano;
+                scrimColors = new int[]{0x82EAF4FF, 0x9EE3F0FF, 0xB4DAEBFF};
+                break;
+            case NEON_WAVE_V2:
+            default:
+                wallRes = R.drawable.bg_wall_neon_wave_v2;
+                scrimColors = new int[]{0x3805060B, 0x54060812, 0x7A05060B};
+                break;
+        }
+        if (skinWallpaperBg != null) {
+            setWallpaperImage(wallRes);
+        }
+        if (skinWallpaperScrim != null) {
+            GradientDrawable scrim = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM, scrimColors);
+            scrim.setDither(true);
+            skinWallpaperScrim.setBackground(scrim);
+        }
+    }
+
+    /**
+     * Decodes the wallpaper at display size instead of full size.
+     * The bg_wall_* images live in drawable-nodpi, so the decoder no
+     * longer density-scales a 720x1280 JPEG up to e.g. 2160x3840
+     * (~33 MB) on xxhdpi screens; inSampleSize additionally caps the
+     * bitmap near the real display size on smaller screens.
+     */
+    private void setWallpaperImage(int wallRes) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeResource(activity.getResources(), wallRes, bounds);
+            int targetW = Math.max(1, activity.getResources().getDisplayMetrics().widthPixels);
+            int targetH = Math.max(1, activity.getResources().getDisplayMetrics().heightPixels);
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= targetW
+                    && bounds.outHeight / (sample * 2) >= targetH) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inScaled = false;
+            Bitmap decoded = BitmapFactory.decodeResource(
+                    activity.getResources(), wallRes, opts);
+            if (decoded != null) {
+                Bitmap previous = wallpaperBitmap;
+                wallpaperBitmap = decoded;
+                skinWallpaperBg.setImageBitmap(decoded);
+                if (previous != null && previous != decoded && !previous.isRecycled()) {
+                    previous.recycle();
+                }
+                return;
+            }
+        } catch (Throwable ignored) {
+            // fall through to the plain resource path
+        }
+        skinWallpaperBg.setImageResource(wallRes);
     }
 
     private void applyHeaderNeonGradient(@Nullable TextView tv) {
@@ -2034,6 +2199,10 @@ public class PlayerUiStyleController {
         if (!currentMode.isDarkCanvas) return;
 
         DynamicThemeRenderer.applyCosmicCanvas(rootScroll, activePalette, density, currentMode);
+        if (rootScroll != null) {
+            rootScroll.setTag(R.id.root_scroll, null);
+            rootScroll.setBackgroundColor(Color.TRANSPARENT);
+        }
         DynamicThemeRenderer.applyHeroCard(heroPlayerCard, activePalette, density, currentMode);
         DynamicThemeRenderer.applySubCard(cardEqPresets, activePalette, density, currentMode);
         DynamicThemeRenderer.applySubCard(cardAudioFrequency, activePalette, density, currentMode);
@@ -2116,6 +2285,7 @@ public class PlayerUiStyleController {
         lastProgressPosSec = -1L;
         lastProgressRemSec = -1L;
 
+        if (fourStagesHelper != null) fourStagesHelper.bindTrack(track);
         updateFavoriteUi(track.isFavorite());
         setDefaultArt();
         loadNeighborArtForLiquidStack(track, displayedTracks);
@@ -2210,6 +2380,7 @@ public class PlayerUiStyleController {
             if (magmaPeakBarL != null) magmaPeakBarL.setAlpha(0.28f);
             if (magmaPeakBarR != null) magmaPeakBarR.setAlpha(0.28f);
         }
+        if (fourStagesHelper != null) fourStagesHelper.updatePlaying(playing);
     }
 
     public void setTargetVisualFps(int fps) {
@@ -2297,6 +2468,7 @@ public class PlayerUiStyleController {
         } else if (currentMode == UiStyleMode.MAGENTA_BIG_KNOB) {
             if (magentaBigKnob != null) magentaBigKnob.setBassEnergy(bassEnergy);
         }
+        if (fourStagesHelper != null) fourStagesHelper.updateSpectrum(currentMode, bars, energy, bassEnergy);
     }
 
     /**
@@ -2384,6 +2556,11 @@ public class PlayerUiStyleController {
         }
         if (headerEmblem3d != null && currentMode != UiStyleMode.NEON_WAVE_V2) {
             headerEmblem3d.setBassEnergy(bassEnergy);
+        }
+        if (fourStagesHelper != null) {
+            fourStagesHelper.updateTelemetry(
+                    currentMode, energy, bassEnergy, masterVuDb,
+                    lastRmsDbfsShort, lastSignalActive, liveLimiterGrDb);
         }
     }
 
@@ -2626,6 +2803,13 @@ public class PlayerUiStyleController {
         if (nwv2SmartAudioCard != null) {
             nwv2SmartAudioCard.setBackgroundResource(smartActive
                     ? R.drawable.bg_nwv2_glass_card_green : R.drawable.bg_nwv2_glass_card_purple);
+            if (nwv2SmartAudioCard.getBackground() != null) {
+                Drawable smartBg = nwv2SmartAudioCard.getBackground().mutate();
+                if (smartBg != nwv2SmartAudioCard.getBackground()) {
+                    nwv2SmartAudioCard.setBackground(smartBg);
+                }
+                smartBg.setAlpha(DynamicThemeRenderer.panelAlpha(activity));
+            }
         }
         if (nwv2SmartActiveDot != null) {
             nwv2SmartActiveDot.setAlpha(smartActive ? 1.0f : 0.30f);
@@ -2692,6 +2876,9 @@ public class PlayerUiStyleController {
             updateSeekPair(retroSeekBar, retroCurrentTime, retroTotalTime, pos, max, updateMax, posStr, durStr);
         } else if (currentMode == UiStyleMode.LIQUID_GLASS) {
             updateSeekPair(liquidSeekBar, liquidCurrentTime, liquidTotalTime, pos, max, updateMax, posStr, durStr);
+        }
+        if (fourStagesHelper != null) {
+            fourStagesHelper.updateProgress(currentMode, pos, max, updateMax, posStr, durStr);
         }
     }
 
@@ -2785,6 +2972,7 @@ public class PlayerUiStyleController {
             if (iconChanged) liquidBtnRepeat.setImageResource(repeatIcon);
             liquidBtnRepeat.setColorFilter(repeatActive ? 0xFF7C3AED : 0xFF475569);
         }
+        if (fourStagesHelper != null) fourStagesHelper.updateShuffleAndRepeat(shuffleOn, repeatMode);
     }
 
     public void syncRetroKnobsFromSystemAndFx() {
@@ -2800,9 +2988,12 @@ public class PlayerUiStyleController {
         syncAmberEmberFromEngine();
         syncMagentaDeckFromEngine();
         syncMagmaRackFromEngine();
+        if (fourStagesHelper != null) fourStagesHelper.syncAll();
     }
 
     private void clearAmberIdleReadouts() {
+        lastAmberHzKey = lastAmberDbfsKey = lastAmberTpKey = lastAmberGrKey
+                = lastAmberBtiKey = lastAmberBassKey = lastAmberSplKey = Integer.MIN_VALUE;
         if (amberStatusHz != null) amberStatusHz.setText("-- Hz");
         if (amberStatusDbfs != null) amberStatusDbfs.setText("-- dB");
         if (amberMetricTp != null) amberMetricTp.setText("-- dBTP");
@@ -2818,24 +3009,38 @@ public class PlayerUiStyleController {
             return;
         }
         float hz = fxEngine.getLatestDominantFreqHz();
-        if (amberStatusHz != null) {
-            amberStatusHz.setText(hz > 15f ? String.format(Locale.US, "%.0f Hz", hz) : "-- Hz");
+        int hzKey = hz > 15f ? Math.round(hz) : -1;
+        if (amberStatusHz != null && hzKey != lastAmberHzKey) {
+            lastAmberHzKey = hzKey;
+            amberStatusHz.setText(hzKey >= 0
+                    ? String.format(Locale.US, "%d Hz", hzKey) : "-- Hz");
         }
-        if (amberStatusDbfs != null) {
-            amberStatusDbfs.setText(String.format(Locale.US, "%.1f dB", lastRmsDbfsShort));
+        int dbfsKey = Math.round(lastRmsDbfsShort * 10f);
+        if (amberStatusDbfs != null && dbfsKey != lastAmberDbfsKey) {
+            lastAmberDbfsKey = dbfsKey;
+            amberStatusDbfs.setText(String.format(Locale.US, "%.1f dB", dbfsKey / 10f));
         }
-        if (amberMetricTp != null) {
-            amberMetricTp.setText(String.format(Locale.US, "%.1f dBTP", lastTruePeakDbtp));
+        int tpKey = Math.round(lastTruePeakDbtp * 10f);
+        if (amberMetricTp != null && tpKey != lastAmberTpKey) {
+            lastAmberTpKey = tpKey;
+            amberMetricTp.setText(String.format(Locale.US, "%.1f dBTP", tpKey / 10f));
         }
-        if (amberMetricGr != null) {
-            amberMetricGr.setText(String.format(Locale.US, "%.1f dB", liveLimiterGrDb));
+        int grKey = Math.round(liveLimiterGrDb * 10f);
+        if (amberMetricGr != null && grKey != lastAmberGrKey) {
+            lastAmberGrKey = grKey;
+            amberMetricGr.setText(String.format(Locale.US, "%.1f dB", grKey / 10f));
         }
-        if (amberMetricBti != null) {
-            amberMetricBti.setText(String.format(Locale.US, "%.2f", lastBassTypeIndex));
+        int btiKey = Math.round(lastBassTypeIndex * 100f);
+        if (amberMetricBti != null && btiKey != lastAmberBtiKey) {
+            lastAmberBtiKey = btiKey;
+            amberMetricBti.setText(String.format(Locale.US, "%.2f", btiKey / 100f));
         }
         if (amberReadoutBass != null) {
-            int bp = fxEngine.getLatestBassPowerPercent();
-            amberReadoutBass.setText(String.valueOf(Math.max(0, Math.min(100, bp))));
+            int bp = Math.max(0, Math.min(100, fxEngine.getLatestBassPowerPercent()));
+            if (bp != lastAmberBassKey) {
+                lastAmberBassKey = bp;
+                amberReadoutBass.setText(String.valueOf(bp));
+            }
         }
         if (amberReadoutSpl != null) {
             // Same declared estimate as the OUTPUT lamp / SpeakerMetrics:
@@ -2846,11 +3051,17 @@ public class PlayerUiStyleController {
             float rmsDbfs = fxEngine.getLatestSplDbfs50ms();
             refreshAmberSplCache();
             if (amberSplMuted || Float.isNaN(amberSplVolumeDb)) {
-                amberReadoutSpl.setText("--");
+                if (lastAmberSplKey != -1) {
+                    lastAmberSplKey = -1;
+                    amberReadoutSpl.setText("--");
+                }
             } else {
                 float splEst = 105f + rmsDbfs + amberSplVolumeDb + amberSplCalibDb;
                 int splRounded = Math.max(0, Math.min(125, Math.round(splEst)));
-                amberReadoutSpl.setText(String.valueOf(splRounded));
+                if (splRounded != lastAmberSplKey) {
+                    lastAmberSplKey = splRounded;
+                    amberReadoutSpl.setText(String.valueOf(splRounded));
+                }
             }
         }
     }

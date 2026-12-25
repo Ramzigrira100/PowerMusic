@@ -39,9 +39,12 @@ import java.nio.ByteOrder;
  *   undelayed low band, gain ramped in dB to reach its target exactly as the peak
  *   exits the delay, so excess bass is turned down in the low band only and the
  *   main band is never ducked by bass)
- *   -> ALWAYS-ON look-ahead true-peak limiter (safety ceiling -1.0 dBTP, -1.5 dBTP on
- *   Bluetooth for codec overshoot; the user limiter knob can only lower it further, and
- *   master bypass / anti-crackle off / TP-guard off can never disable it; with the
+ *   -> look-ahead true-peak limiter, always on while DSP is engaged (safety
+ *   ceiling -1.0 dBTP, -1.5 dBTP on Bluetooth for codec overshoot; the user
+ *   limiter knob can only lower it further, and anti-crackle off / TP-guard
+ *   off can never disable it. MASTER BYPASS is the one exception: it is a
+ *   true bit-transparent passthrough — no EQ, dynamics, DC blocker, limiter
+ *   or dither — so bypass means exactly the decoded PCM, unprotected; with the
  *   sub-band stage absorbing bass first this broadband stage is a safety net whose
  *   GR stays small on bass-heavy material)
  *   Anti-pumping gain laws (anti-crackle ON, the default): every protection stage
@@ -94,8 +97,8 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
     public static final int TP_GUARD_WIRED_HIFI = 2;
     public static final int TP_GUARD_OFF = 3;
 
-    // Non-defeatable final safety ceiling. The user limiter knob and the TP-guard mode may only
-    // lower the ceiling below this; nothing (bypass, anti-crackle off, guard OFF, limiter knob
+    // Final safety ceiling while DSP is engaged. The user limiter knob and the TP-guard mode may only
+    // lower the ceiling below this; nothing (anti-crackle off, guard OFF, limiter knob
     // at 0%) can raise it. Bluetooth gets extra margin because SBC/AAC encoding overshoots.
     // Manual Gain range exposed to the UI/engine. Saved values <= +6dB keep their exact
     // historical meaning; +6..+18 is new range whose peak component soft-saturates.
@@ -696,9 +699,17 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
     private volatile float liveSubBassRmsLinear = 0.0f;
     private volatile float liveSubBassPeakDb = -48.0f;
     private volatile float liveAutoGainRms = 0.0f;
-    private volatile float liveTruePeakGuardDb = -0.2f;
+    private volatile float liveTruePeakGuardDb = SAFETY_CEILING_DB;
     private volatile float liveSpectralNotchCutDb = 0.0f;
     private volatile float liveFatigueGuardAttenDb = 0.0f;
+    // Measured chain input/output RMS (mean channel power, 25 ms power EMA,
+    // same integration as the tap's rmsDbfsShort). -90 dBFS = silence/nothing
+    // measured yet. IN is the decoded PCM before every stage; OUT is the
+    // final sample written. In master-bypass passthrough IN == OUT.
+    private double inRmsPowerEma = 0.0;
+    private double outRmsPowerEma = 0.0;
+    private volatile float liveInputRmsDbfs = -90.0f;
+    private volatile float liveOutputRmsDbfs = -90.0f;
 
     private static float sanitizeFloat(float v, float min, float max, float fallback) {
         if (!Float.isFinite(v)) return fallback;
@@ -1008,6 +1019,30 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         return liveCompReductionDb;
     }
 
+    /** Measured RMS of the decoded PCM entering the DSP chain, dBFS. */
+    public float getLiveInputRmsDbfs() {
+        return liveInputRmsDbfs;
+    }
+
+    /** Measured RMS of the final PCM leaving the DSP chain, dBFS. */
+    public float getLiveOutputRmsDbfs() {
+        return liveOutputRmsDbfs;
+    }
+
+    /** Audio-thread only: fold one buffer's input/output mean powers into
+     *  the 25 ms EMA and publish dBFS. countedSamples = frames * channels. */
+    private void publishInOutRms(double inSqSum, double outSqSum, long countedSamples, long frames) {
+        if (countedSamples <= 0 || frames <= 0) return;
+        double dtSec = frames / (double) Math.max(8000, configuredSampleRate);
+        double alpha = 1.0 - Math.exp(-Math.min(1.0, dtSec) / 0.025);
+        inRmsPowerEma += (inSqSum / countedSamples - inRmsPowerEma) * alpha;
+        outRmsPowerEma += (outSqSum / countedSamples - outRmsPowerEma) * alpha;
+        liveInputRmsDbfs = inRmsPowerEma > 1e-12
+                ? (float) Math.max(-90.0, 10.0 * Math.log10(inRmsPowerEma)) : -90.0f;
+        liveOutputRmsDbfs = outRmsPowerEma > 1e-12
+                ? (float) Math.max(-90.0, 10.0 * Math.log10(outRmsPowerEma)) : -90.0f;
+    }
+
     public float getLiveLimitingDb() {
         return liveLimitingDb;
     }
@@ -1037,8 +1072,8 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
      * the display collapsing to the small broadband remainder. It deliberately
      * excludes user dynamics (compressor/multiband/auto-balance/gate), which
      * have their own readouts, and static gain staging (preamp/makeup/servo),
-     * reported via getLiveAutoHeadroomDb. Includes master bypass (protection
-     * never bypasses); never extrapolated beyond the ceiling.
+     * reported via getLiveAutoHeadroomDb. Zero in master bypass (true
+     * passthrough, no limiter); never extrapolated beyond the ceiling.
      */
     public float getLiveLimiterGainReductionDb() {
         return liveLimitingDb;
@@ -1617,6 +1652,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         liveSubBassRmsLinear = 0f;
         liveSubBassPeakDb = -48.0f;
         liveAutoGainRms = 0f;
+        inRmsPowerEma = 0.0;
+        outRmsPowerEma = 0.0;
+        liveInputRmsDbfs = -90.0f;
+        liveOutputRmsDbfs = -90.0f;
     }
 
     @Override
@@ -1634,6 +1673,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         liveMbLowGrDb = 0f;
         liveMbMidGrDb = 0f;
         liveMbHighGrDb = 0f;
+        inRmsPowerEma = 0.0;
+        outRmsPowerEma = 0.0;
+        liveInputRmsDbfs = -90.0f;
+        liveOutputRmsDbfs = -90.0f;
     }
 
     private void resetFilterStates() {
@@ -1959,10 +2002,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             activeVocalRemover = false;
             activeStutterDiv = 0;
             activeUltraHd4k = false;
-            // Bypass removes tone/dynamics, never protection: the anti-pump
-            // sub/broadband safety stages (and their hold/release laws) stay
-            // fully engaged so a hot master cannot pump or crackle in bypass.
-            activeAntiCrackle = true;
+            // Master bypass = true passthrough: queueInputInternal copies the
+            // decoded PCM bit-transparently (anyDspActive=false below), so no
+            // stage — tone, dynamics, DC blocker or limiter — touches it.
+            activeAntiCrackle = false;
             activeSpeakerOutput = localSpeaker;
             activeAutoBalance = false;
             bassCompensationDb = 0f;
@@ -1974,11 +2017,11 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             activeSubHarmonicAmount = 0f;
             activeBassMonoMaker = false;
             activeTransientAttack = 0f;
-            // Bypass removes tone/dynamics, never the safety ceiling: a 0dBFS master must
-            // still leave at <= -1dBTP so downstream codec/DAC overshoot cannot crackle.
+            // No ceiling is enforced in bypass; report 0 dB (none), not a
+            // safety ceiling that is not actually in the path.
             activeBypass = true;
-            effectiveCeilingDb = routeSafetyCeilingDb();
-            activeTruePeakCeilingLinear = (float) Math.pow(10.0, effectiveCeilingDb / 20.0);
+            effectiveCeilingDb = 0f;
+            activeTruePeakCeilingLinear = 1.0f;
             activePreCompDb = 0f;
             manualGainRequestedDb = 0f;
             manualGainEffectiveDb = 0f;
@@ -2003,8 +2046,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             postChannelLinearGainR = 1.0f;
             activeLimiterCeilingLinear = activeTruePeakCeilingLinear;
             padMakeupGain = 1.0f;
-            // The safety limiter is always in the path, so the processor never fully sleeps.
-            anyDspActive = true;
+            anyDspActive = false; // passthrough branch in queueInputInternal
             return;
         }
         activeBypass = false;
@@ -2487,9 +2529,11 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         activeMakeupGain = (float) Math.pow(10.0, activeMakeupDb / 20.0);
         preStageHeadroomGain *= (float) Math.pow(10.0, -activePreCompDb / 20.0);
 
-        // Safety limiter is always in the final path (see header), even if every
-        // tone/dynamics stage above is off.
-        anyDspActive = true || anyFilter
+        // While DSP is engaged (not master bypass) the safety limiter is
+        // always in the final path (activeLimiterCeilingLinear < 0.99 below),
+        // even if every tone/dynamics stage above is off — so this is true
+        // whenever not bypassed, and offload must never skip it.
+        anyDspActive = anyFilter
                 || activeSubHarmonicAmount > 0.01f
                 || activeBassMonoMaker
                 || Math.abs(activeTransientAttack) > 0.02f
@@ -2707,6 +2751,27 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
 
         ByteBuffer out = replaceOutputBuffer(remaining);
         if (!anyDspActive) {
+            // True passthrough (master bypass): measure IN == OUT from the
+            // decoded samples without altering a single byte of the copy.
+            {
+                int ch = Math.max(1, inputAudioFormat.channelCount);
+                int enc = inputAudioFormat.encoding;
+                int bps = bytesPerSampleFor(enc);
+                if (bps > 0) {
+                    ByteOrder keepOrder = inputBuffer.order();
+                    inputBuffer.order(ByteOrder.LITTLE_ENDIAN);
+                    int start = inputBuffer.position();
+                    int frameBytesPt = ch * bps;
+                    int framesPt = remaining / frameBytesPt;
+                    double sq = 0.0;
+                    for (int i = 0; i < framesPt * ch; i++) {
+                        float v = readSample(inputBuffer, start + i * bps, enc);
+                        sq += (double) v * v;
+                    }
+                    inputBuffer.order(keepOrder);
+                    publishInOutRms(sq, sq, (long) framesPt * ch, framesPt);
+                }
+            }
             if (prevAnyDspActive) {
                 resetFilterStates();
                 prevAnyDspActive = false;
@@ -2738,6 +2803,13 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             liveLimitingDb = 0f;
             liveBroadbandGrDb = 0f;
             liveSubProtectionGrDb = 0f;
+            liveLimiterGrSmoothDb = 0f;
+            liveTubeGlow = 0f;
+            liveMbLowGrDb = 0f;
+            liveMbMidGrDb = 0f;
+            liveMbHighGrDb = 0f;
+            peakWarningLatched = false;
+            limiterEngagedLatched = false;
             return;
         }
         if (!prevAnyDspActive) {
@@ -2807,9 +2879,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             }
             prevActiveStutterDiv = activeStutterDiv;
 
-            // DC blocker + look-ahead safety limiter are ALWAYS in the path (every mode,
-            // every output, bypass included); toggles only change tone/dynamics above them.
-            boolean needDcClean = !activeBypass;
+            // This stereo path only runs while DSP is engaged (master bypass
+            // took the passthrough branch above): DC blocker + look-ahead
+            // safety limiter are always in the path here.
+            boolean needDcClean = true;
             final boolean lookaheadLimiterOn = true;
             // Protection gain-law selection. Anti-crackle ON (default, and always
             // in bypass): anti-pumping laws -- long hold, slow capped release,
@@ -2836,6 +2909,8 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             final float protAttackCapPerSample = 2500.0f / srF;
             double subBassSqSum = 0.0;
             float subBassPeak = 0f;
+            double inSqSum = 0.0;
+            double outSqSum = 0.0;
 
             consumeNormResetIfPending();
             updateNormDesiredGain();
@@ -2856,6 +2931,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             for (int f = 0; f < frames; f++) {
                 float dryInL = readSample(inputBuffer, inPos, encoding);
                 float dryInR = readSample(inputBuffer, inPos + bytesPerSample, encoding);
+                inSqSum += (double) dryInL * dryInL + (double) dryInR * dryInR;
                 dryDelayL[dryDelayIdx] = dryInL;
                 dryDelayR[dryDelayIdx] = dryInR;
                 int dryReadIdx = (dryDelayIdx - 2 * limLookaheadDelay) & 2047;
@@ -3699,10 +3775,12 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                 subBassSqSum += subMono * subMono;
                 if (subAbs > subBassPeak) subBassPeak = subAbs;
 
+                outSqSum += (double) l * l + (double) r * r;
                 // TPDF dither is applied inside writeSample for integer encodings.
                 writeSample(out, l, encoding);
                 writeSample(out, r, encoding);
             }
+            publishInOutRms(inSqSum, outSqSum, (long) frames * 2L, frames);
             // Density controllers, time-based (dB/s) so behavior does not depend on
             // the audio buffer size. They are driven by BROADBAND limiter GR only
             // (maxLimiterGrDb): sub-band GR means bass was absorbed in its own
@@ -3774,16 +3852,26 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                     : -70.0f;
         } else {
             float maxGrDb = 0f;
+            double inSqSumNs = 0.0;
+            double outSqSumNs = 0.0;
+            long countedNs = 0L;
             for (int f = 0; f < frames; f++) {
                 smoothPreHeadroom += (preStageHeadroomGain - smoothPreHeadroom) * paramSmoothAlpha;
                 for (int c = 0; c < channels; c++) {
                     if (c >= processedChannels) {
                         // Channels beyond the DSP width pass through (sanitized),
                         // preserving frame alignment instead of corrupting the stream.
-                        writeSample(out, readSample(inputBuffer, inPos + c * bytesPerSample, encoding), encoding);
+                        float pt = readSample(inputBuffer, inPos + c * bytesPerSample, encoding);
+                        inSqSumNs += (double) pt * pt;
+                        outSqSumNs += (double) pt * pt;
+                        countedNs++;
+                        writeSample(out, pt, encoding);
                         continue;
                     }
-                    double s64 = readSample(inputBuffer, inPos + c * bytesPerSample, encoding) * smoothPreHeadroom;
+                    float rawIn = readSample(inputBuffer, inPos + c * bytesPerSample, encoding);
+                    inSqSumNs += (double) rawIn * rawIn;
+                    countedNs++;
+                    double s64 = rawIn * smoothPreHeadroom;
                     for (int a = 0; a < activeFilterCount; a++) {
                         int idx = activeFilterIndices[a];
                         double y = b0[idx] * s64 + z1[idx][c];
@@ -3810,10 +3898,12 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                         if (grDb > maxGrDb) maxGrDb = grDb;
                     }
                     if (!(s > -4f && s < 4f)) { s = 0f; needNaNReset = true; }
+                    outSqSumNs += (double) s * s;
                     writeSample(out, s, encoding);
                 }
                 inPos += frameBytes;
             }
+            publishInOutRms(inSqSumNs, outSqSumNs, countedNs, frames);
             float dtSec = frames / (float) Math.max(8000, configuredSampleRate);
             // Non-stereo path has no sub-band stages: total == broadband.
             liveLimitingDb = maxGrDb >= liveLimitingDb

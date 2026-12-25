@@ -151,6 +151,17 @@ public class PlaylistRepository {
 
     /** Same contract as {@link #createPlaylist(String)}. */
     public Playlist createPlaylistWithTracks(String name, Collection<String> trackIds) {
+        return createPlaylistWithTracks(name, trackIds, null);
+    }
+
+    /**
+     * Same contract, but keeps {@code preferredId} when it is valid and not
+     * already taken (backup import: a restored playlist keeps its identity,
+     * so re-importing the same backup is recognised as a duplicate instead
+     * of creating a second copy).
+     */
+    public Playlist createPlaylistWithTracks(String name, Collection<String> trackIds,
+                                             String preferredId) {
         synchronized (LOCK) {
             ReadResult read = readPlaylistsLocked();
             if (read.corrupt || read.playlists.size() >= MAX_PLAYLISTS) {
@@ -168,8 +179,20 @@ public class PlaylistRepository {
                     }
                 }
             }
+            String newId = null;
+            if (preferredId != null) {
+                String candidate = preferredId.replaceAll("[\\p{Cntrl}]", "").trim();
+                if (!candidate.isEmpty() && candidate.length() <= 128) {
+                    boolean taken = false;
+                    for (Playlist existing : read.playlists) {
+                        if (candidate.equals(existing.getId())) { taken = true; break; }
+                    }
+                    if (!taken) newId = candidate;
+                }
+            }
             Playlist created = new Playlist(
-                    UUID.randomUUID().toString(), sanitizeName(name), cleanIds);
+                    newId != null ? newId : UUID.randomUUID().toString(),
+                    sanitizeName(name), cleanIds);
             read.playlists.add(created);
             return saveAllLocked(read.playlists) ? created : null;
         }

@@ -193,7 +193,7 @@ public class ProStudioRackView extends View {
     private LinearGradient unitWaterfallThermalGrad;
     private final Matrix shaderMatrix = new Matrix();
     private final android.graphics.Rect viewportRect = new android.graphics.Rect();
-    private UiStyleMode themeSkin = UiStyleMode.NEON_COSMIC;
+    private UiStyleMode themeSkin = UiStyleMode.NEON_WAVE_V2;
 
     private final RectF outerRect = new RectF();
     private final RectF headerRow1Rect = new RectF();
@@ -524,7 +524,7 @@ public class ProStudioRackView extends View {
     }
 
     public void setThemeSkin(@Nullable UiStyleMode mode) {
-        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (this.themeSkin == safe) return;
         this.themeSkin = safe;
         if (getWidth() > 0 && getHeight() > 0) {

@@ -50,7 +50,7 @@ public class NeonWaveformView extends View {
     private final android.graphics.Rect viewportRect = new android.graphics.Rect();
 
     private VisualMode visualMode = VisualMode.SPECTRUM_WAVE;
-    private UiStyleMode themeSkin = UiStyleMode.NEON_COSMIC;
+    private UiStyleMode themeSkin = UiStyleMode.NEON_WAVE_V2;
     private boolean isPlaying = false;
     private boolean hasRealSpectrum = false;
     private long lastSpectrumTimestamp = 0L;
@@ -136,7 +136,7 @@ public class NeonWaveformView extends View {
     }
 
     public void setThemeSkin(@Nullable UiStyleMode mode) {
-        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (this.themeSkin == safe) return;
         this.themeSkin = safe;
         if (widthPx > 0 && heightPx > 0) {

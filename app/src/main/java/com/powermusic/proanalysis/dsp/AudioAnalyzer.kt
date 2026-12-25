@@ -197,7 +197,7 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
     @Volatile private var tubeDriveNorm = 0f
     @Volatile private var tapeWarmthNorm = 0f
     @Volatile private var limiterReductionDb = 0f
-    @Volatile private var activeOutputRoute = "SPEAKER"
+    @Volatile private var activeOutputRoute = "--" // unknown until first DSP telemetry
     // LUFS normalization + anti-masking telemetry pushed by AudioFxEngine
     // from the DSP (actual applied gain / measured estimate / actual cut).
     @Volatile private var normEnabled = false
@@ -504,7 +504,8 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
         activeOutputRoute = when (outputDeviceKey) {
             "bluetooth" -> "BLUETOOTH"
             "wired" -> "WIRED"
-            else -> "SPEAKER"
+            "speaker" -> "SPEAKER"
+            else -> "--"
         }
         needsImmediateUiSync = true
     }
@@ -2031,11 +2032,16 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
 
     /**
      * Models estimated harmonic distortion (EST) strictly from active nonlinear DSP stages
-     * (Tube saturation, Tape warmth, Limiter gain reduction). Returns null when bypassed.
+     * (Tube saturation, Tape warmth, Limiter gain reduction). Returns null
+     * when bypassed (display "--": passthrough has no DSP THD to model, and
+     * a printed 0.00% would claim a measurement that was never made).
+     * Tape warmth only exists inside the tube stage, so its term counts
+     * only while the tube is actually driven.
      */
     private fun computeModeledThdEstPercent(): Float? {
-        if (dspBypassed) return 0.0f
-        val tubeThd = tubeDriveNorm * 1.45f + tapeWarmthNorm * 0.65f
+        if (dspBypassed) return null
+        val tapeTerm = if (tubeDriveNorm > 0.02f) tapeWarmthNorm * 0.65f else 0f
+        val tubeThd = tubeDriveNorm * 1.45f + tapeTerm
         val limThd = if (limiterReductionDb > 0.1f) limiterReductionDb * 0.18f else 0f
         return (tubeThd + limThd).coerceIn(0f, 12f)
     }
@@ -2244,10 +2250,12 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
             }
             bassDbSnap = lastBassDb
             bassNormSnap = lastBassNorm
-            bpmSnap = detectedBpm
-            camelotSnap = detectedCamelot
-            keySnap = detectedKey
-            domHzSnap = dominantHz
+            // Silence: BPM/Key/dominant are unknown (null -> "--"), never
+            // held over from earlier music.
+            bpmSnap = if (isSilentNow) null else detectedBpm
+            camelotSnap = if (isSilentNow) null else detectedCamelot
+            keySnap = if (isSilentNow) null else detectedKey
+            domHzSnap = if (isSilentNow) null else dominantHz
             maskRatioSnap = lastMaskingRatio
             audiblePctSnap = lastAudiblePercent
             m1kSnap = lastMasking1kAudible

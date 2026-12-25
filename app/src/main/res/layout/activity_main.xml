@@ -5,11 +5,26 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <ImageView
+        android:id="@+id/skin_wallpaper_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:src="@drawable/bg_wall_neon_wave_v2" />
+
+    <View
+        android:id="@+id/skin_wallpaper_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
 <androidx.core.widget.NestedScrollView
     android:id="@+id/root_scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_neon_3d_canvas"
+    android:background="@android:color/transparent"
     android:clipToPadding="false"
     android:fillViewport="true">
 
@@ -675,11 +690,15 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- ALTERNATE UI STAGES (00 NeonWave V2, 04 Amber Ember, 05 Magenta Big-Knob, 06 Magma Tube Rack, 03 Retro Vinyl, 02 Liquid Glass) -->
+        <!-- ALTERNATE UI STAGES -->
         <include layout="@layout/layout_stage_neon_wave_v2" />
+        <include layout="@layout/layout_stage_pulsar_studio" />
+        <include layout="@layout/layout_stage_ala101_console" />
         <include layout="@layout/layout_stage_amber_ember" />
         <include layout="@layout/layout_stage_magenta_big_knob" />
         <include layout="@layout/layout_stage_magma_tube_rack" />
+        <include layout="@layout/layout_stage_datamind_granular" />
+        <include layout="@layout/layout_stage_stanic_beast" />
         <include layout="@layout/layout_stage_retro_vinyl" />
         <include layout="@layout/layout_stage_liquid_glass" />
 

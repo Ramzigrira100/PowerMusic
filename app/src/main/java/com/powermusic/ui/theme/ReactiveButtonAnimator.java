@@ -135,7 +135,7 @@ public class ReactiveButtonAnimator {
     private boolean colorPulseEnabled = true;
     private boolean discoClubMode = false;
     private boolean partyStrobeSpeedBoost = false;
-    private UiStyleMode uiStyleMode = UiStyleMode.NEON_COSMIC;
+    private UiStyleMode uiStyleMode = UiStyleMode.NEON_WAVE_V2;
 
     private float huePhaseDeg = 0f;
     private float targetBass = 0f;
@@ -213,6 +213,7 @@ public class ReactiveButtonAnimator {
         if (this.discoClubMode == discoClubMode) return;
         this.discoClubMode = discoClubMode;
         if (!discoClubMode) {
+            clearDiscoCanvas();
             resetDiscoCardTransforms();
         } else {
             wakeIfRunning();
@@ -227,14 +228,38 @@ public class ReactiveButtonAnimator {
         this.partyStrobeSpeedBoost = boost;
     }
 
+    /**
+     * Hardware decks keep their fixed console chrome: the reactive
+     * animator must not recolor their play/pill/icon buttons or album
+     * art stroke, and disco whole-screen reaction stays off. Covers
+     * the three original decks plus the four studio stages
+     * (Pulsar / ALA-101 / Datamind / STANIC).
+     */
+    static boolean isHardwareDeck(@Nullable UiStyleMode mode) {
+        return mode == UiStyleMode.AMBER_EMBER
+                || mode == UiStyleMode.MAGENTA_BIG_KNOB
+                || mode == UiStyleMode.MAGMA_TUBE_RACK
+                || mode == UiStyleMode.PULSAR_STUDIO
+                || mode == UiStyleMode.ALA101_CONSOLE
+                || mode == UiStyleMode.DATAMIND_GRANULAR
+                || mode == UiStyleMode.STANIC_BEAST;
+    }
+
+    /** Removes the opaque disco canvas so the wallpaper shows again. */
+    private void clearDiscoCanvas() {
+        if (rootCanvasView != null && discoCanvasBg != null
+                && rootCanvasView.getBackground() == discoCanvasBg) {
+            rootCanvasView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        }
+    }
+
     public void setUiStyleMode(UiStyleMode mode) {
-        UiStyleMode next = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode next = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (this.uiStyleMode == next) return;
         this.uiStyleMode = next;
         lastArtStrokeColor = 0;
-        if (next == UiStyleMode.AMBER_EMBER
-                || next == UiStyleMode.MAGENTA_BIG_KNOB
-                || next == UiStyleMode.MAGMA_TUBE_RACK) {
+        if (isHardwareDeck(next)) {
+            clearDiscoCanvas();
             resetDiscoCardTransforms();
             for (IconTarget item : iconButtons) {
                 item.view.clearColorFilter();
@@ -365,6 +390,7 @@ public class ReactiveButtonAnimator {
         running = false;
         idleSettled = false;
         handler.removeCallbacks(tickRunnable);
+        clearDiscoCanvas();
         resetScales();
         resetDiscoCardTransforms();
     }
@@ -450,9 +476,7 @@ public class ReactiveButtonAnimator {
 
         boolean lightCanvas = uiStyleMode != null && !uiStyleMode.isDarkCanvas;
         boolean proSkinLocked = uiStyleMode != null && uiStyleMode.isProThemeSkin() && !discoClubMode;
-        boolean hardwareDeckLock = uiStyleMode == UiStyleMode.AMBER_EMBER
-                || uiStyleMode == UiStyleMode.MAGENTA_BIG_KNOB
-                || uiStyleMode == UiStyleMode.MAGMA_TUBE_RACK;
+        boolean hardwareDeckLock = isHardwareDeck(uiStyleMode);
         boolean minimalOled = uiStyleMode == UiStyleMode.DARK_MINIMAL && !discoClubMode;
         float beatPulse = isPlaying
                 ? Math.min(1f, Math.max(smoothBass, beatFlash) * (discoClubMode ? 1.25f : 1.05f))

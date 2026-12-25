@@ -1,5 +1,6 @@
 package com.powermusic;
 
+import android.Manifest;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -122,6 +123,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -129,6 +132,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -238,6 +242,12 @@ public class MainActivity extends AppCompatActivity {
     private final ExecutorService cardExportExecutor = Executors.newSingleThreadExecutor();
     /** Backup export/import, LRC reads and external-file probing: never on the UI thread. */
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    /** Library filter/search/sort: never on the UI thread. */
+    private final ExecutorService filterExecutor = Executors.newSingleThreadExecutor();
+    private int filterGeneration = 0;
+    private final Runnable searchDebounceRunnable = this::applyFilterAndRender;
+    private int lyricsRenderGeneration = 0;
+    private boolean optionalPermissionRequestInFlight = false;
 
     // Multi-interface theme switcher & controller
     private UiStylePreferences uiStylePreferences;
@@ -416,6 +426,14 @@ public class MainActivity extends AppCompatActivity {
                 }
             });
 
+    /** Optional permissions only (notifications / Bluetooth codec): never
+     *  bundled with the audio-library request. */
+    private final ActivityResultLauncher<String[]> optionalPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                optionalPermissionRequestInFlight = false;
+                updateOutputDeviceBadge();
+            });
+
     private final ActivityResultLauncher<String[]> pickAudioLauncher =
             registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
                 if (uris != null && !uris.isEmpty()) {
@@ -459,13 +477,19 @@ public class MainActivity extends AppCompatActivity {
                     boolean ok = false;
                     String json = SettingsBackupManager.exportBackupJson(this);
                     if (json != null && !json.isEmpty()) {
-                        try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                        // "wt" truncates an existing document so a shorter
+                        // new backup cannot leave a corrupt tail behind.
+                        // Success is set only after write AND close succeed
+                        // (a close failure must not report success).
+                        try (OutputStream os = getContentResolver().openOutputStream(uri, "wt")) {
                             if (os != null) {
-                                os.write(json.getBytes(StandardCharsets.UTF_8));
+                                os.write(bytes);
                                 os.flush();
                                 ok = true;
                             }
                         } catch (Throwable e) {
+                            ok = false;
                             if (com.powermusic.BuildConfig.DEBUG) {
                                 Log.w("MainActivity", "backup export write failed", e);
                             }
@@ -495,12 +519,27 @@ public class MainActivity extends AppCompatActivity {
                             syncAfterEqStateChanged();
                             rebuildSubFilterChips();
                             applyFilterAndRender();
-                            String message = getString(R.string.toast_backup_imported);
-                            if (result.playlistsSkipped > 0) {
-                                message += " (" + result.playlistsSkipped
-                                        + " playlist(s) skipped: limit reached)";
+                            StringBuilder message = new StringBuilder(
+                                    getString(R.string.toast_backup_imported));
+                            if (result.playlistsImported > 0) {
+                                message.append(" (").append(result.playlistsImported)
+                                        .append(" playlist(s) restored)");
                             }
-                            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                            if (result.playlistsDuplicated > 0) {
+                                message.append(" (").append(result.playlistsDuplicated)
+                                        .append(" already present, not duplicated)");
+                            }
+                            if (result.playlistsSkipped > 0) {
+                                message.append(" (").append(result.playlistsSkipped)
+                                        .append(" playlist(s) skipped: limit reached)");
+                            }
+                            Toast.makeText(this, message.toString(), Toast.LENGTH_LONG).show();
+                        } else if (result != null && result.playlistsSkipped > 0) {
+                            Toast.makeText(this,
+                                    getString(R.string.toast_backup_failed) + " ("
+                                            + result.playlistsSkipped
+                                            + " playlist(s) skipped: limit reached)",
+                                    Toast.LENGTH_LONG).show();
                         } else {
                             Toast.makeText(this, R.string.toast_backup_failed, Toast.LENGTH_SHORT).show();
                         }
@@ -518,7 +557,7 @@ public class MainActivity extends AppCompatActivity {
         playlistRepository = new PlaylistRepository(this);
         statsTracker = new ListeningStatsTracker(this);
         hapticBassSync = new HapticBassSync(this);
-        audioTester = new BuiltInAudioTester();
+        audioTester = new BuiltInAudioTester(this);
         fxEngine = AudioFxEngine.getInstance();
         fxEngine.init(this);
         resourceOptimizer = DeviceResourceOptimizer.getInstance(this);
@@ -977,6 +1016,10 @@ public class MainActivity extends AppCompatActivity {
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.amber_btn_play_pause));
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.magenta_btn_play_pause));
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.magma_btn_play_pause));
+        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.pulsar_btn_play_pause));
+        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.ala_btn_play_pause));
+        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.dm_btn_play_pause));
+        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.stanic_btn_play_pause));
 
         reactiveButtonAnimator.registerPillButton(btnMeterPower, iconMeterPower, textMeterPower, 0f, 18f);
         reactiveButtonAnimator.registerPillButton(btnMeterSwitch, iconMeterSwitch, textMeterSwitch, 95f, 18f);
@@ -1635,7 +1678,17 @@ public class MainActivity extends AppCompatActivity {
         trackAdapter = new TrackAdapter(repository, new TrackAdapter.OnTrackClickListener() {
             @Override
             public void onTrackClicked(Track track, int position) {
-                playTrackAtDisplayedPosition(position);
+                // Resolve by id: the adapter diff is applied asynchronously,
+                // so a row position can briefly lag displayedTracks. Playing
+                // by position could start the wrong track; playing the
+                // tapped track (if still in the current filter) cannot.
+                if (track == null) return;
+                for (int i = 0; i < displayedTracks.size(); i++) {
+                    if (track.getId().equals(displayedTracks.get(i).getId())) {
+                        playTrackAtDisplayedPosition(i);
+                        return;
+                    }
+                }
             }
 
             @Override
@@ -1675,6 +1728,7 @@ public class MainActivity extends AppCompatActivity {
             boolean show = editSearch.getVisibility() != View.VISIBLE;
             editSearch.setVisibility(show ? View.VISIBLE : View.GONE);
             if (!show) {
+                mainHandler.removeCallbacks(searchDebounceRunnable);
                 editSearch.setText("");
                 searchQuery = "";
                 applyFilterAndRender();
@@ -1687,7 +1741,10 @@ public class MainActivity extends AppCompatActivity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 searchQuery = s != null ? s.toString().trim().toLowerCase(Locale.US) : "";
-                applyFilterAndRender();
+                // Debounce: one background filter pass per pause in typing,
+                // not one per keystroke.
+                mainHandler.removeCallbacks(searchDebounceRunnable);
+                mainHandler.postDelayed(searchDebounceRunnable, 180L);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -2148,7 +2205,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applyCurrentUiSkinToVisualViews(UiStyleMode mode) {
-        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_COSMIC;
+        UiStyleMode safe = mode != null ? mode : UiStyleMode.NEON_WAVE_V2;
         if (waveformView != null) waveformView.setThemeSkin(safe);
         if (discoVuGlassView != null) discoVuGlassView.setThemeSkin(safe);
         if (purificationSuiteView != null) purificationSuiteView.setThemeSkin(safe);
@@ -2350,6 +2407,94 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Optional permissions, asked at most once each and only in context:
+     * POST_NOTIFICATIONS shortly after playback first starts (that is when
+     * the playback notification becomes relevant), BLUETOOTH_CONNECT when
+     * Bluetooth output is actually in use (it only gates the codec readout).
+     * Never at startup, never on every open, and never bundled with the
+     * audio-library permission. Denial is final here; the permissions
+     * sheet remains as the explicit route.
+     */
+    private void maybeRequestOptionalPermissionsOnce(boolean includeNotification,
+                                                     boolean includeBluetooth) {
+        if (optionalPermissionRequestInFlight || isFinishing() || isDestroyed()) return;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("powermusic_permissions", MODE_PRIVATE);
+        List<String> toRequest = new ArrayList<>();
+        if (includeNotification
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && !PermissionHelper.hasNotificationPermission(this)
+                && !prefs.getBoolean("notification_permission_requested", false)) {
+            toRequest.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (includeBluetooth
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && !PermissionHelper.hasBluetoothConnectPermission(this)
+                && !prefs.getBoolean("bluetooth_permission_requested", false)) {
+            toRequest.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        launchOptionalPermissionRequest(toRequest);
+    }
+
+    /** Explicit user action from the permissions sheet. */
+    private void requestOptionalPermissionsExplicit() {
+        if (optionalPermissionRequestInFlight) return;
+        String[] missing = PermissionHelper.getOptionalMissingPermissions(this);
+        if (missing.length == 0) return;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("powermusic_permissions", MODE_PRIVATE);
+        boolean allPermanentlyDenied = true;
+        for (String permission : missing) {
+            String flagKey = Manifest.permission.POST_NOTIFICATIONS.equals(permission)
+                    ? "notification_permission_requested"
+                    : "bluetooth_permission_requested";
+            if (!prefs.getBoolean(flagKey, false)
+                    || shouldShowRequestPermissionRationale(permission)) {
+                allPermanentlyDenied = false;
+                break;
+            }
+        }
+        if (allPermanentlyDenied) {
+            // The system dialog would be auto-denied; send the user to the
+            // app settings page instead of pretending to ask.
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", getPackageName(), null)));
+            return;
+        }
+        List<String> toRequest = new ArrayList<>();
+        Collections.addAll(toRequest, missing);
+        launchOptionalPermissionRequest(toRequest);
+    }
+
+    private void launchOptionalPermissionRequest(List<String> toRequest) {
+        if (toRequest.isEmpty() || optionalPermissionRequestInFlight
+                || isFinishing() || isDestroyed()) {
+            return;
+        }
+        android.content.SharedPreferences.Editor editor =
+                getSharedPreferences("powermusic_permissions", MODE_PRIVATE).edit();
+        for (String permission : toRequest) {
+            if (Manifest.permission.POST_NOTIFICATIONS.equals(permission)) {
+                editor.putBoolean("notification_permission_requested", true);
+            } else if (Manifest.permission.BLUETOOTH_CONNECT.equals(permission)) {
+                editor.putBoolean("bluetooth_permission_requested", true);
+            }
+        }
+        // Commit before launching so a process death during the system
+        // dialog cannot turn this into a request on every open.
+        editor.commit();
+        optionalPermissionRequestInFlight = true;
+        try {
+            optionalPermissionLauncher.launch(toRequest.toArray(new String[0]));
+        } catch (Throwable e) {
+            optionalPermissionRequestInFlight = false;
+            if (com.powermusic.BuildConfig.DEBUG) {
+                Log.w("MainActivity", "optional permission launch failed", e);
+            }
+        }
+    }
+
     private void launchAudioFilePicker() {
         pickAudioLauncher.launch(new String[]{
                 "audio/*",
@@ -2441,7 +2586,6 @@ public class MainActivity extends AppCompatActivity {
             allTracks.addAll(tracks);
             queuedTrackIds.clear();
             rebuildSubFilterChips();
-            applyFilterAndRender();
 
             if (showCountToast) {
                 Toast.makeText(
@@ -2451,6 +2595,9 @@ public class MainActivity extends AppCompatActivity {
                 ).show();
             }
 
+            // Filter/sort runs off the UI thread; anything that reads
+            // displayedTracks must wait for it to be applied.
+            applyFilterAndRender(() -> {
             if (uriToPlayImmediately != null) {
                 for (int i = 0; i < displayedTracks.size(); i++) {
                     if (uriToPlayImmediately.equals(displayedTracks.get(i).getUri())) {
@@ -2483,6 +2630,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 prepareRestoredTrackIfIdle();
             }
+            });
         });
     }
 
@@ -2509,48 +2657,90 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void applyFilterAndRender() {
-        displayedTracks.clear();
+        applyFilterAndRender(null);
+    }
 
-        if (activeFilterTab == FilterTab.RECENT) {
-            List<String> recentIds = repository.getRecentTrackIds();
-            for (String id : recentIds) {
-                for (Track t : allTracks) {
-                    if (t.getId().equals(id) && matchesSearch(t)) {
-                        displayedTracks.add(t);
-                        break;
+    /**
+     * Filter + search + sort run on {@link #filterExecutor}; only the
+     * result application (adapter submit, empty state) touches the UI
+     * thread. A generation counter drops stale results, so rapid filter /
+     * search changes can never apply out of order. {@code onApplied} runs
+     * on the UI thread after displayedTracks has been updated.
+     */
+    private void applyFilterAndRender(Runnable onApplied) {
+        final int generation = ++filterGeneration;
+        final List<Track> snapshot = new ArrayList<>(allTracks);
+        final FilterTab tab = activeFilterTab;
+        final String subFilter = selectedSubFilter;
+        final SortMode sortMode = activeSortMode;
+        final String query = searchQuery;
+        try {
+            filterExecutor.execute(() -> {
+                List<Track> result = computeFilteredTracks(snapshot, tab, subFilter, sortMode, query);
+                runOnUiThread(() -> {
+                    if (generation != filterGeneration || isFinishing() || isDestroyed()) return;
+                    displayedTracks.clear();
+                    displayedTracks.addAll(result);
+                    if (trackAdapter != null) {
+                        trackAdapter.submitList(displayedTracks);
                     }
-                }
+                    updateRecyclerHeightForCount(displayedTracks.size());
+                    updateEmptyState();
+                    if (onApplied != null) onApplied.run();
+                });
+            });
+        } catch (RejectedExecutionException e) {
+            // Activity is being destroyed; nothing to render into.
+            if (com.powermusic.BuildConfig.DEBUG) {
+                Log.w("MainActivity", "filter executor shut down", e);
             }
-        } else {
-            List<String> activePlaylistIds = null;
-            if (activeFilterTab == FilterTab.PLAYLISTS && selectedSubFilter != null) {
-                for (Playlist pl : playlistRepository.getPlaylists()) {
-                    if (pl.getId().equals(selectedSubFilter)) {
-                        activePlaylistIds = pl.getTrackIds();
-                        break;
-                    }
-                }
-            }
+        }
+    }
 
-            for (Track track : allTracks) {
-                if (activeFilterTab == FilterTab.FAVORITES && !track.isFavorite()) continue;
-                if (activeFilterTab == FilterTab.FORMATS && selectedSubFilter != null
-                        && !selectedSubFilter.equalsIgnoreCase(track.getFormat())) continue;
-                if (activeFilterTab == FilterTab.FOLDERS && selectedSubFilter != null
-                        && !selectedSubFilter.equals(track.getFolderName())) continue;
-                if (activeFilterTab == FilterTab.PLAYLISTS) {
-                    if (activePlaylistIds == null || !activePlaylistIds.contains(track.getId())) continue;
-                }
-                if (!matchesSearch(track)) continue;
-                displayedTracks.add(track);
+    /** Pure background computation over a snapshot; no view access. */
+    private List<Track> computeFilteredTracks(List<Track> snapshot, FilterTab tab,
+                                              String subFilter, SortMode sortMode,
+                                              String query) {
+        List<Track> result = new ArrayList<>();
+        if (tab == FilterTab.RECENT) {
+            Map<String, Track> byId = new HashMap<>();
+            for (Track t : snapshot) {
+                byId.putIfAbsent(t.getId(), t);
             }
-
-            sortDisplayedTracks();
+            for (String id : repository.getRecentTrackIds()) {
+                Track t = byId.get(id);
+                if (t != null && matchesSearch(t, query)) {
+                    result.add(t);
+                }
+            }
+            return result;
         }
 
-        trackAdapter.submitList(displayedTracks);
-        updateRecyclerHeightForCount(displayedTracks.size());
-        updateEmptyState();
+        Set<String> activePlaylistIds = null;
+        if (tab == FilterTab.PLAYLISTS && subFilter != null) {
+            for (Playlist pl : playlistRepository.getPlaylists()) {
+                if (pl.getId().equals(subFilter)) {
+                    activePlaylistIds = new HashSet<>(pl.getTrackIds());
+                    break;
+                }
+            }
+        }
+
+        for (Track track : snapshot) {
+            if (tab == FilterTab.FAVORITES && !track.isFavorite()) continue;
+            if (tab == FilterTab.FORMATS && subFilter != null
+                    && !subFilter.equalsIgnoreCase(track.getFormat())) continue;
+            if (tab == FilterTab.FOLDERS && subFilter != null
+                    && !subFilter.equals(track.getFolderName())) continue;
+            if (tab == FilterTab.PLAYLISTS) {
+                if (activePlaylistIds == null || !activePlaylistIds.contains(track.getId())) continue;
+            }
+            if (!matchesSearch(track, query)) continue;
+            result.add(track);
+        }
+
+        sortTracks(result, sortMode);
+        return result;
     }
 
     private void updateRecyclerHeightForCount(int count) {
@@ -2573,26 +2763,36 @@ public class MainActivity extends AppCompatActivity {
         recyclerTracks.setNestedScrollingEnabled(nested);
     }
 
-    private boolean matchesSearch(Track track) {
-        if (searchQuery.isEmpty()) return true;
-        return track.getTitle().toLowerCase(Locale.US).contains(searchQuery)
-                || track.getArtist().toLowerCase(Locale.US).contains(searchQuery)
-                || track.getFormat().toLowerCase(Locale.US).contains(searchQuery)
-                || track.getFolderName().toLowerCase(Locale.US).contains(searchQuery);
+    private static boolean matchesSearch(Track track, String query) {
+        if (query == null || query.isEmpty()) return true;
+        return containsLower(track.getTitle(), query)
+                || containsLower(track.getArtist(), query)
+                || containsLower(track.getFormat(), query)
+                || containsLower(track.getFolderName(), query);
     }
 
-    private void sortDisplayedTracks() {
-        if (activeSortMode == SortMode.TITLE) {
-            Collections.sort(displayedTracks, (a, b) -> a.getTitle().compareToIgnoreCase(b.getTitle()));
-        } else if (activeSortMode == SortMode.ARTIST) {
-            Collections.sort(displayedTracks, (a, b) -> a.getArtist().compareToIgnoreCase(b.getArtist()));
-        } else if (activeSortMode == SortMode.DURATION) {
-            Collections.sort(displayedTracks, (a, b) -> Long.compare(b.getDurationMs(), a.getDurationMs()));
-        } else if (activeSortMode == SortMode.FORMAT) {
-            Collections.sort(displayedTracks, (a, b) -> a.getFormat().compareToIgnoreCase(b.getFormat()));
+    private static boolean containsLower(String value, String lowerQuery) {
+        return value != null && value.toLowerCase(Locale.US).contains(lowerQuery);
+    }
+
+    private static void sortTracks(List<Track> tracks, SortMode sortMode) {
+        Comparator<Track> comparator;
+        if (sortMode == SortMode.TITLE) {
+            comparator = (a, b) -> safeString(a.getTitle()).compareToIgnoreCase(safeString(b.getTitle()));
+        } else if (sortMode == SortMode.ARTIST) {
+            comparator = (a, b) -> safeString(a.getArtist()).compareToIgnoreCase(safeString(b.getArtist()));
+        } else if (sortMode == SortMode.DURATION) {
+            comparator = (a, b) -> Long.compare(b.getDurationMs(), a.getDurationMs());
+        } else if (sortMode == SortMode.FORMAT) {
+            comparator = (a, b) -> safeString(a.getFormat()).compareToIgnoreCase(safeString(b.getFormat()));
         } else {
-            Collections.sort(displayedTracks, (a, b) -> Long.compare(b.getDateAddedSec(), a.getDateAddedSec()));
+            comparator = (a, b) -> Long.compare(b.getDateAddedSec(), a.getDateAddedSec());
         }
+        Collections.sort(tracks, comparator);
+    }
+
+    private static String safeString(String value) {
+        return value != null ? value : "";
     }
 
     private void updateEmptyState() {
@@ -3051,8 +3251,7 @@ public class MainActivity extends AppCompatActivity {
 
         boolean wasActive = activeTrack != null && targetId.equals(activeTrack.getId());
         rebuildSubFilterChips();
-        applyFilterAndRender();
-
+        applyFilterAndRender(() -> {
         if (wasActive) {
             if (!displayedTracks.isEmpty()) {
                 bindHeroTrack(displayedTracks.get(0));
@@ -3076,6 +3275,7 @@ public class MainActivity extends AppCompatActivity {
                 updateVisualMetersUi();
             }
         }
+        });
     }
 
     private void showPlaylistPickerDialog(Track track) {
@@ -3203,6 +3403,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         activeLyricsDialog.setOnDismissListener(d -> {
+            lyricsRenderGeneration++;
             activeLyricsContainer = null;
             activeLyricsScroll = null;
             activeLyricsTrackId = null;
@@ -3210,39 +3411,79 @@ public class MainActivity extends AppCompatActivity {
         activeLyricsDialog.show();
     }
 
+    /** Max lyric rows materialised as views; the rest is noted, not built. */
+    private static final int MAX_RENDERED_LYRIC_LINES = 1500;
+
     private void renderLyricsLines(String rawLyrics) {
         if (activeLyricsContainer == null) return;
-        activeLyricsContainer.removeAllViews();
-        activeLyricLines = LrcParser.parse(rawLyrics);
+        final LinearLayout container = activeLyricsContainer;
+        final String trackId = activeLyricsTrackId;
+        final int generation = ++lyricsRenderGeneration;
+        container.removeAllViews();
+        activeLyricLines = new ArrayList<>();
         lastHighlightedLyricIdx = -2;
-
-        if (activeLyricLines.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText(R.string.lyrics_empty_hint);
-            empty.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
-            empty.setTextSize(13.5f);
-            activeLyricsContainer.addView(empty);
-            return;
-        }
-
-        for (LrcParser.LyricLine line : activeLyricLines) {
-            TextView tv = new TextView(this);
-            if (line.timeMs >= 0) {
-                tv.setText("[" + TimeFormatter.formatDuration(line.timeMs) + "]  " + line.text);
-                tv.setOnClickListener(v -> {
-                    if (mediaController != null && activeTrack != null && activeTrack.getId().equals(activeLyricsTrackId)) {
-                        mediaController.seekTo(line.timeMs);
+        // LRC parsing (regex over up to 512K chars) never runs on the UI
+        // thread; only view creation for the capped row count does.
+        try {
+            ioExecutor.execute(() -> {
+                List<LrcParser.LyricLine> parsed = LrcParser.parse(rawLyrics);
+                runOnUiThread(() -> {
+                    if (generation != lyricsRenderGeneration
+                            || isFinishing() || isDestroyed()
+                            || activeLyricsContainer != container
+                            || (trackId != null && !trackId.equals(activeLyricsTrackId))) {
+                        return;
                     }
+                    activeLyricLines = parsed;
+                    lastHighlightedLyricIdx = -2;
+                    container.removeAllViews();
+
+                    if (activeLyricLines.isEmpty()) {
+                        TextView empty = new TextView(this);
+                        empty.setText(R.string.lyrics_empty_hint);
+                        empty.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+                        empty.setTextSize(13.5f);
+                        container.addView(empty);
+                        return;
+                    }
+
+                    int renderCount = Math.min(activeLyricLines.size(), MAX_RENDERED_LYRIC_LINES);
+                    for (int i = 0; i < renderCount; i++) {
+                        LrcParser.LyricLine line = activeLyricLines.get(i);
+                        TextView tv = new TextView(this);
+                        if (line.timeMs >= 0) {
+                            tv.setText("[" + TimeFormatter.formatDuration(line.timeMs) + "]  " + line.text);
+                            tv.setOnClickListener(v -> {
+                                if (mediaController != null && activeTrack != null
+                                        && activeTrack.getId().equals(activeLyricsTrackId)) {
+                                    mediaController.seekTo(line.timeMs);
+                                }
+                            });
+                        } else {
+                            tv.setText(line.text);
+                        }
+                        tv.setTextSize(15f);
+                        tv.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+                        tv.setPadding(0, 10, 0, 10);
+                        container.addView(tv);
+                    }
+                    if (activeLyricLines.size() > renderCount) {
+                        TextView truncated = new TextView(this);
+                        truncated.setText("... (" + (activeLyricLines.size() - renderCount)
+                                + " more lines not shown)");
+                        truncated.setTextSize(13f);
+                        truncated.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+                        truncated.setPadding(0, 10, 0, 10);
+                        container.addView(truncated);
+                    }
+                    updateActiveLyricsHighlight();
                 });
-            } else {
-                tv.setText(line.text);
+            });
+        } catch (RejectedExecutionException e) {
+            if (com.powermusic.BuildConfig.DEBUG) {
+                Log.w("MainActivity", "lyrics executor shut down", e);
             }
-            tv.setTextSize(15f);
-            tv.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
-            tv.setPadding(0, 10, 0, 10);
-            activeLyricsContainer.addView(tv);
         }
-        updateActiveLyricsHighlight();
     }
 
     private void updateActiveLyricsHighlight() {
@@ -3254,17 +3495,28 @@ public class MainActivity extends AppCompatActivity {
         }
         int activeIdx = LrcParser.findActiveLineIndex(activeLyricLines, mediaController.getCurrentPosition());
         if (activeIdx == lastHighlightedLyricIdx || activeIdx < 0) return;
+        int previousIdx = lastHighlightedLyricIdx;
         lastHighlightedLyricIdx = activeIdx;
 
-        for (int i = 0; i < activeLyricsContainer.getChildCount(); i++) {
-            View child = activeLyricsContainer.getChildAt(i);
+        // Only the previous and current rows change appearance; touching
+        // every child on each line change is O(n) layout churn.
+        int childCount = activeLyricsContainer.getChildCount();
+        if (previousIdx >= 0 && previousIdx < childCount
+                && previousIdx < MAX_RENDERED_LYRIC_LINES) {
+            View child = activeLyricsContainer.getChildAt(previousIdx);
             if (child instanceof TextView) {
                 TextView tv = (TextView) child;
-                boolean isCurrent = (i == activeIdx);
-                tv.setTextColor(ContextCompat.getColor(
-                        this, isCurrent ? R.color.neon_cyan : R.color.text_secondary));
-                tv.setTextSize(isCurrent ? 17.5f : 15f);
-                if (isCurrent && activeLyricsScroll != null) {
+                tv.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+                tv.setTextSize(15f);
+            }
+        }
+        if (activeIdx < childCount && activeIdx < MAX_RENDERED_LYRIC_LINES) {
+            View child = activeLyricsContainer.getChildAt(activeIdx);
+            if (child instanceof TextView) {
+                TextView tv = (TextView) child;
+                tv.setTextColor(ContextCompat.getColor(this, R.color.neon_cyan));
+                tv.setTextSize(17.5f);
+                if (activeLyricsScroll != null) {
                     int targetY = Math.max(0, tv.getTop() - activeLyricsScroll.getHeight() / 3);
                     activeLyricsScroll.smoothScrollTo(0, targetY);
                 }
@@ -3392,7 +3644,7 @@ public class MainActivity extends AppCompatActivity {
     private void applyDynamicPalette(NeonPalette palette, boolean updateChildControls) {
         UiStyleMode activeMode = uiStyleController != null
                 ? uiStyleController.getCurrentMode()
-                : UiStyleMode.NEON_COSMIC;
+                : UiStyleMode.NEON_WAVE_V2;
         if (activeMode.isProThemeSkin()) {
             rawBasePalette = activeMode.getSignaturePalette();
         } else {
@@ -4148,18 +4400,25 @@ public class MainActivity extends AppCompatActivity {
 
         TextView permissionsText = sheetView.findViewById(R.id.sheet_permissions_text);
         permissionsText.setText(String.format(Locale.US,
-                "Audio Library Access: %s\nMedia Notifications: %s\nLive Audio Visualizer FFT: %s",
+                "Audio Library Access: %s\nMedia Notifications: %s\nBluetooth Codec Info: %s\nLive Audio Visualizer FFT: %s",
                 PermissionHelper.hasAudioReadPermission(this) ? "Granted" : "Not Granted",
                 PermissionHelper.hasNotificationPermission(this) ? "Granted" : "Not Granted",
+                PermissionHelper.hasBluetoothConnectPermission(this) ? "Granted" : "Optional (codec shows Unknown)",
                 PermissionHelper.hasRecordAudioPermission(this) ? "Granted (Hardware FFT)" : "Optional (Smooth Wave Fallback)"
         ));
 
         MaterialButton btnGrantSheet = sheetView.findViewById(R.id.sheet_btn_request_all_perms);
-        String[] missing = PermissionHelper.getAllMissingPermissions(this, true);
-        btnGrantSheet.setVisibility(missing.length > 0 ? View.VISIBLE : View.GONE);
+        String[] missingCore = PermissionHelper.getAllMissingPermissions(this, true);
+        String[] missingOptional = PermissionHelper.getOptionalMissingPermissions(this);
+        btnGrantSheet.setVisibility(
+                missingCore.length > 0 || missingOptional.length > 0 ? View.VISIBLE : View.GONE);
         btnGrantSheet.setOnClickListener(v -> {
             dialog.dismiss();
-            requestPermissionsWithVisualizer();
+            if (missingCore.length > 0) {
+                requestPermissionsWithVisualizer();
+            } else {
+                requestOptionalPermissionsExplicit();
+            }
         });
 
         dialog.show();
@@ -4478,20 +4737,20 @@ public class MainActivity extends AppCompatActivity {
                 + (t.isLowRamDevice || t.isSystemLowMemory ? "Low-RAM Guard • " : "");
         String chargeTag = t.isCharging ? "Charging" : "Battery";
         statusView.setText(String.format(Locale.US,
-                "Tier: %s  •  FPS Cap: %d Hz (%d Hz Panel)\n%s: %d%%  •  RAM Free: %d / %d MB  •  Heap: %d%%  •  Cache: %d KB\n%sCores: %d  •  FX: %s  •  Offload: %s",
+                "Tier: %s  •  FPS Cap: %d Hz (%s Hz Panel)\n%s: %s  •  RAM Free: %s / %s MB  •  Heap: %d%%  •  Cache: %d KB\n%sCores: %d  •  FX: %s  •  Offload: %s",
                 t.effectiveTier.name(),
                 targetFps,
-                t.displayRefreshHz,
+                t.displayRefreshHz > 0 ? String.valueOf(t.displayRefreshHz) : "--",
                 chargeTag,
-                t.batteryPercent,
-                t.availRamMb,
-                t.totalRamMb,
+                t.batteryPercent >= 0 ? t.batteryPercent + "%" : "--",
+                t.availRamMb > 0 ? String.valueOf(t.availRamMb) : "--",
+                t.totalRamMb > 0 ? String.valueOf(t.totalRamMb) : "--",
                 t.appHeapUsedPercent,
                 cacheKb,
                 flags,
                 t.cpuCores,
                 resourceOptimizer.shouldAllowStrobeFlashes() ? "Full" : "Eco Lite",
-                resourceOptimizer.shouldUseAudioOffload(fxEngine.isEqEnabled()) ? "Active" : "DSP Studio"
+                resourceOptimizer.shouldUseAudioOffload(fxEngine.isDspActive()) ? "Active" : "DSP Studio"
         ));
     }
 
@@ -4580,6 +4839,11 @@ public class MainActivity extends AppCompatActivity {
             updateOutputDeviceBadge();
             if (changed) {
                 applyAdaptiveOptimizationProfile();
+            }
+            if (changed && AudioFxEngine.DEVICE_BLUETOOTH.equals(deviceKey)) {
+                // Bluetooth output just became active: the one contextual
+                // moment to ask for the optional codec-readout permission.
+                maybeRequestOptionalPermissionsOnce(false, true);
             }
             if (changed && fxEngine.isAutoDeviceEqEnabled()) {
                 syncAfterEqStateChanged();
@@ -5087,6 +5351,7 @@ public class MainActivity extends AppCompatActivity {
         paletteExecutor.shutdownNow();
         cardExportExecutor.shutdownNow();
         ioExecutor.shutdownNow();
+        filterExecutor.shutdownNow();
         if (audioTester != null) {
             audioTester.shutdown();
         }
@@ -5175,8 +5440,21 @@ public class MainActivity extends AppCompatActivity {
         stageLyricLines.clear();
         stageLyricsTrackId = track.getId();
         repository.loadLyricsAsync(track, (loadedId, rawLyrics) -> {
-            if (loadedId.equals(stageLyricsTrackId) && rawLyrics != null && !rawLyrics.isEmpty()) {
-                stageLyricLines = LrcParser.parse(rawLyrics);
+            if (!loadedId.equals(stageLyricsTrackId) || rawLyrics == null || rawLyrics.isEmpty()) {
+                return;
+            }
+            try {
+                ioExecutor.execute(() -> {
+                    List<LrcParser.LyricLine> parsed = LrcParser.parse(rawLyrics);
+                    runOnUiThread(() -> {
+                        if (loadedId.equals(stageLyricsTrackId)
+                                && !isFinishing() && !isDestroyed()) {
+                            stageLyricLines = parsed;
+                        }
+                    });
+                });
+            } catch (RejectedExecutionException ignored) {
+                // Destroying: stage lyrics are optional decoration.
             }
         });
     }
@@ -5191,7 +5469,7 @@ public class MainActivity extends AppCompatActivity {
         String curArtist = activeTrack != null ? activeTrack.getArtist() : "";
         String curAlbum = activeTrack != null ? activeTrack.getAlbum() : "";
         String curFormat = activeTrack != null ? activeTrack.getFormat() : "";
-        long curDur = activeTrack != null ? activeTrack.getDurationMs() : 180_000L;
+        long curDur = activeTrack != null ? activeTrack.getDurationMs() : 0L;
         float liveBpm = fxEngine != null ? fxEngine.getLatestLiveBpm() : 0f;
         int curIdx = -1;
         for (int i = 0; i < pool.size(); i++) {
@@ -5216,8 +5494,10 @@ public class MainActivity extends AppCompatActivity {
             if (!curFormat.isEmpty() && curFormat.equalsIgnoreCase(candidate.getFormat())) {
                 score += 1.2f;
             }
-            long durDiffSec = Math.abs(candidate.getDurationMs() - curDur) / 1000L;
-            score += Math.max(0f, 3.0f - durDiffSec * 0.025f);
+            if (curDur > 0L && candidate.getDurationMs() > 0L) {
+                long durDiffSec = Math.abs(candidate.getDurationMs() - curDur) / 1000L;
+                score += Math.max(0f, 3.0f - durDiffSec * 0.025f);
+            }
             // Slight deterministic Camelot/energy phase affinity from real measured BPM
             if (liveBpm > 10f) {
                 int bpmBucket = Math.round(liveBpm) % 5;
@@ -5246,6 +5526,7 @@ public class MainActivity extends AppCompatActivity {
         if (dispIdx >= 0) {
             playTrackAtDisplayedPosition(dispIdx);
         } else {
+            filterGeneration++;
             displayedTracks.add(0, match);
             trackAdapter.submitList(displayedTracks);
             playTrackAtDisplayedPosition(0);
@@ -5277,12 +5558,12 @@ public class MainActivity extends AppCompatActivity {
         // localized as one line with bidi-isolated numbers/units.
         String btBadge = null;
         if (AudioFxEngine.DEVICE_BLUETOOTH.equals(activeKey)) {
-            // 6.2.21: BLUETOOTH_CONNECT only gates reading the negotiated
-            // codec name; playback and every meter work without it. Never
-            // nag for it in the strip (the long hint also squeezed the LED
-            // meter): without the permission the codec honestly reads
-            // "Unknown". The permission is only requested from the
-            // permissions sheet when the user explicitly asks.
+            // BLUETOOTH_CONNECT only gates reading the negotiated codec
+            // name; playback and every meter work without it. Never nag
+            // for it in the strip: without the permission the codec
+            // honestly reads "Unknown". It is requested once when
+            // Bluetooth output becomes active, or explicitly from the
+            // permissions sheet.
 
             btBadge = LanguageHelper.formatBluetoothBadge(this,
                     fxEngine.getBluetoothCodecName(),
@@ -5354,6 +5635,14 @@ public class MainActivity extends AppCompatActivity {
             activePlay = findViewById(R.id.magenta_btn_play_pause);
         } else if (mode == UiStyleMode.MAGMA_TUBE_RACK) {
             activePlay = findViewById(R.id.magma_btn_play_pause);
+        } else if (mode == UiStyleMode.PULSAR_STUDIO) {
+            activePlay = findViewById(R.id.pulsar_btn_play_pause);
+        } else if (mode == UiStyleMode.ALA101_CONSOLE) {
+            activePlay = findViewById(R.id.ala_btn_play_pause);
+        } else if (mode == UiStyleMode.DATAMIND_GRANULAR) {
+            activePlay = findViewById(R.id.dm_btn_play_pause);
+        } else if (mode == UiStyleMode.STANIC_BEAST) {
+            activePlay = findViewById(R.id.stanic_btn_play_pause);
         }
         float d = getResources().getDisplayMetrics().density;
         if (activePlay != null && activePlay.isShown() && activePlay.getHeight() > 0 && rootScroll != null) {
@@ -5471,19 +5760,25 @@ public class MainActivity extends AppCompatActivity {
         View btnRight = view.findViewById(R.id.lab_btn_test_right);
 
         btnLeft.setOnClickListener(v -> {
-            testerStatus.setText("Playing Left Channel (440 Hz)…");
-            audioTester.playTest(BuiltInAudioTester.TestSignal.LEFT_CHANNEL, () ->
+            boolean started = audioTester.playTest(BuiltInAudioTester.TestSignal.LEFT_CHANNEL, () ->
                     runOnUiThread(() -> testerStatus.setText("Left Channel test finished")));
+            testerStatus.setText(started
+                    ? "Playing Left Channel (440 Hz)…"
+                    : "Test not started: audio focus denied");
         });
         btnRight.setOnClickListener(v -> {
-            testerStatus.setText("Playing Right Channel (587 Hz)…");
-            audioTester.playTest(BuiltInAudioTester.TestSignal.RIGHT_CHANNEL, () ->
+            boolean started = audioTester.playTest(BuiltInAudioTester.TestSignal.RIGHT_CHANNEL, () ->
                     runOnUiThread(() -> testerStatus.setText("Right Channel test finished")));
+            testerStatus.setText(started
+                    ? "Playing Right Channel (587 Hz)…"
+                    : "Test not started: audio focus denied");
         });
         btnBass.setOnClickListener(v -> {
-            testerStatus.setText("Playing Sub-Bass Punch (68Hz → 38Hz)…");
-            audioTester.playTest(BuiltInAudioTester.TestSignal.SUB_BASS_PUNCH, () ->
+            boolean started = audioTester.playTest(BuiltInAudioTester.TestSignal.SUB_BASS_PUNCH, () ->
                     runOnUiThread(() -> testerStatus.setText("Sub-Bass sweep finished")));
+            testerStatus.setText(started
+                    ? "Playing Sub-Bass Punch (68Hz → 38Hz)…"
+                    : "Test not started: audio focus denied");
         });
 
         View btnCalibrateEars = view.findViewById(R.id.lab_btn_calibrate_ears);
@@ -5498,11 +5793,11 @@ public class MainActivity extends AppCompatActivity {
         if (losslessBadge != null) {
             String verdict = fxEngine.evaluateTrackLosslessVerdict(activeTrack);
             int cutoffHz = fxEngine.getLatestEstimatedCutoffHz();
-            losslessBadge.setText(String.format(
-                    Locale.US,
-                    "Spectrum Audit: %s (heuristic EST, HF Cutoff ~%.1f kHz)",
-                    verdict,
-                    cutoffHz / 1000f));
+            losslessBadge.setText(cutoffHz > 0
+                    ? String.format(Locale.US,
+                            "Spectrum Audit: %s (heuristic EST, HF Cutoff ~%.1f kHz)",
+                            verdict, cutoffHz / 1000f)
+                    : "Spectrum Audit: " + verdict + " (heuristic EST, HF Cutoff --)");
         }
 
         TextView insightsText = view.findViewById(R.id.lab_insights_text);
@@ -5578,6 +5873,16 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onRequestAmbientSample(TextView statusTarget, SeekBar claritySlider, TextView clarityLabel) {
+                // Measuring while music plays would measure the music, not
+                // the room. Refuse honestly instead of producing a
+                // fictional recommendation (AmbientRoomSampler also guards
+                // against other apps' playback via isMusicActive()).
+                boolean musicPlaying = (mediaController != null && mediaController.isPlaying())
+                        || (audioTester != null && audioTester.isRunning());
+                if (musicPlaying) {
+                    statusTarget.setText("Pause playback first — measuring now would measure the music, not the room.");
+                    return;
+                }
                 statusTarget.setText(R.string.ambient_sample_busy);
                 AmbientRoomSampler.sampleRoomClarityAsync(MainActivity.this, cardExportExecutor, new AmbientRoomSampler.SampleCallback() {
                     @Override
@@ -5598,6 +5903,11 @@ public class MainActivity extends AppCompatActivity {
                     @Override
                     public void onError() {
                         statusTarget.setText(R.string.ambient_sample_err);
+                    }
+
+                    @Override
+                    public void onMusicActive() {
+                        statusTarget.setText("Pause playback first — measuring now would measure the music, not the room.");
                     }
                 });
             }
@@ -5651,7 +5961,7 @@ public class MainActivity extends AppCompatActivity {
         if (track == null) return;
         String tierName = resourceOptimizer != null
                 ? resourceOptimizer.evaluateTelemetry().effectiveTier.name()
-                : "AUTO";
+                : "--";
         String losslessVerdict = fxEngine.evaluateTrackLosslessVerdict(track);
         int cutoffHz = fxEngine.getLatestEstimatedCutoffHz();
         String msg = String.format(Locale.US,
@@ -5664,7 +5974,7 @@ public class MainActivity extends AppCompatActivity {
                 track.getBitrateBadgeText(),
                 track.getSampleRateHz() > 0 ? track.getSampleRateHz() + " Hz" : "--",
                 losslessVerdict,
-                cutoffHz / 1000f,
+                cutoffHz > 0 ? String.format(Locale.US, "~%.1f kHz", cutoffHz / 1000f) : "--",
                 TimeFormatter.formatFileSize(track.getSizeBytes()),
                 getDeviceDisplayName(fxEngine.getLiveHardwareOutputKey()),
                 getString(fxEngine.getCurrentPreset().getTitleRes()),
@@ -5712,6 +6022,19 @@ public class MainActivity extends AppCompatActivity {
             if (isPlaying) {
                 mainHandler.removeCallbacks(progressRunnable);
                 mainHandler.post(progressRunnable);
+                // Playback just started: the one contextual moment to ask
+                // for the optional notification permission (and Bluetooth
+                // codec access if Bluetooth output is already active).
+                // Delayed briefly so it never stacks on the play tap, and
+                // the persisted once-only flags make repeats no-ops.
+                mainHandler.postDelayed(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (mediaController == null || !mediaController.isPlaying()) return;
+                    boolean bluetoothActive = fxEngine != null
+                            && AudioFxEngine.DEVICE_BLUETOOTH.equals(
+                                    fxEngine.getLiveHardwareOutputKey());
+                    maybeRequestOptionalPermissionsOnce(true, bluetoothActive);
+                }, 1200L);
             } else {
                 lastStatsUpdateMs = 0L;
             }

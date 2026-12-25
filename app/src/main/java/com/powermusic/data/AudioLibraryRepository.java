@@ -27,8 +27,11 @@ import com.powermusic.util.DeviceResourceOptimizer;
 import com.powermusic.util.PermissionHelper;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -52,10 +55,16 @@ public class AudioLibraryRepository {
     private static final String KEY_RECENT_IDS = "recent_track_ids";
     private static final String KEY_LAST_TRACK_ID = "last_track_id";
     private static final String KEY_LAST_POSITION_MS = "last_position_ms";
-    private static final String KEY_LYRICS_PREFIX = "lyrics_";
+    private static final String KEY_LYRICS_PREFIX = "lyrics_v2_";
+    private static final String KEY_LYRICS_LEGACY_PREFIX = "lyrics_";
     private static final String KEY_HIDDEN_TRACK_IDS = "hidden_track_ids";
     private static final String KEY_AUTO_RESUME_ENABLED = "auto_resume_enabled";
-    private static final String KEY_TRACK_RESUME_PREFIX = "track_resume_";
+    private static final String KEY_TRACK_RESUME_PREFIX = "track_resume_v2_";
+    private static final String KEY_TRACK_RESUME_LEGACY_PREFIX = "track_resume_";
+    /** Hard caps so a huge/crafted cover cannot exhaust memory or CPU. */
+    private static final int MAX_ART_SOURCE_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_ART_SOURCE_DIMENSION = 12_000;
+    private static final long MAX_ART_SOURCE_PIXELS = 48_000_000L;
 
     private static final Set<String> SUPPORTED_AUDIO_EXTENSIONS = new HashSet<>();
     static {
@@ -268,21 +277,59 @@ public class AudioLibraryRepository {
         prefs.edit().putBoolean(KEY_AUTO_RESUME_ENABLED, enabled).apply();
     }
 
+    /**
+     * Stable per-track preference key: SHA-256 of the track id. The old
+     * keys used String.hashCode() (32-bit), so two different tracks could
+     * collide and share resume positions / lyrics. Legacy keys are
+     * migrated on first read and removed on write.
+     */
+    private static String stableTrackKey(String prefix, String trackId) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(trackId.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(prefix.length() + digest.length * 2);
+            sb.append(prefix);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Throwable e) {
+            // SHA-256 is guaranteed on Android; never fall back to hashCode.
+            return prefix + "raw_" + trackId;
+        }
+    }
+
+    private static String legacyTrackKey(String legacyPrefix, String trackId) {
+        return legacyPrefix + trackId.hashCode();
+    }
+
     public void saveTrackResumePosition(String trackId, long positionMs, long durationMs) {
         if (trackId == null) return;
-        String key = KEY_TRACK_RESUME_PREFIX + trackId.hashCode();
+        String key = stableTrackKey(KEY_TRACK_RESUME_PREFIX, trackId);
+        String legacyKey = legacyTrackKey(KEY_TRACK_RESUME_LEGACY_PREFIX, trackId);
         long pos = Math.max(0L, positionMs);
         if (pos < 2500L || (durationMs > 5000L && pos >= durationMs - 2500L)) {
-            prefs.edit().remove(key).apply();
+            prefs.edit().remove(key).remove(legacyKey).apply();
         } else {
-            prefs.edit().putLong(key, pos).apply();
+            prefs.edit().putLong(key, pos).remove(legacyKey).apply();
         }
     }
 
     public long getTrackResumePosition(String trackId) {
         if (trackId == null || !isAutoResumeEnabled()) return 0L;
         try {
-            return Math.max(0L, prefs.getLong(KEY_TRACK_RESUME_PREFIX + trackId.hashCode(), 0L));
+            String key = stableTrackKey(KEY_TRACK_RESUME_PREFIX, trackId);
+            if (prefs.contains(key)) {
+                return Math.max(0L, prefs.getLong(key, 0L));
+            }
+            String legacyKey = legacyTrackKey(KEY_TRACK_RESUME_LEGACY_PREFIX, trackId);
+            if (prefs.contains(legacyKey)) {
+                long migrated = Math.max(0L, prefs.getLong(legacyKey, 0L));
+                prefs.edit().putLong(key, migrated).remove(legacyKey).apply();
+                return migrated;
+            }
+            return 0L;
         } catch (ClassCastException e) {
             return 0L;
         }
@@ -290,14 +337,20 @@ public class AudioLibraryRepository {
 
     public void clearTrackResumePosition(String trackId) {
         if (trackId == null) return;
-        prefs.edit().remove(KEY_TRACK_RESUME_PREFIX + trackId.hashCode()).apply();
+        prefs.edit()
+                .remove(stableTrackKey(KEY_TRACK_RESUME_PREFIX, trackId))
+                .remove(legacyTrackKey(KEY_TRACK_RESUME_LEGACY_PREFIX, trackId))
+                .apply();
     }
 
     public void saveCustomLyrics(String trackId, String rawLyrics) {
         if (trackId == null) return;
         String safe = rawLyrics != null ? rawLyrics : "";
         if (safe.length() > 512 * 1024) safe = safe.substring(0, 512 * 1024);
-        prefs.edit().putString(KEY_LYRICS_PREFIX + trackId.hashCode(), safe).apply();
+        prefs.edit()
+                .putString(stableTrackKey(KEY_LYRICS_PREFIX, trackId), safe)
+                .remove(legacyTrackKey(KEY_LYRICS_LEGACY_PREFIX, trackId))
+                .apply();
     }
 
     public void loadLyricsAsync(Track track, LyricsCallback callback) {
@@ -305,7 +358,15 @@ public class AudioLibraryRepository {
         boolean submitted = executeSafely(metadataExecutor, () -> {
             String saved = null;
             try {
-                saved = prefs.getString(KEY_LYRICS_PREFIX + track.getId().hashCode(), null);
+                String key = stableTrackKey(KEY_LYRICS_PREFIX, track.getId());
+                saved = prefs.getString(key, null);
+                if (saved == null) {
+                    String legacyKey = legacyTrackKey(KEY_LYRICS_LEGACY_PREFIX, track.getId());
+                    saved = prefs.getString(legacyKey, null);
+                    if (saved != null) {
+                        prefs.edit().putString(key, saved).remove(legacyKey).apply();
+                    }
+                }
             } catch (ClassCastException ignored) {
                 // Corrupt pref type: fall through to embedded lyrics.
             }
@@ -1235,18 +1296,26 @@ public class AudioLibraryRepository {
                     bounds.inJustDecodeBounds = true;
                     try (InputStream probe = appContext.getContentResolver().openInputStream(track.getAlbumArtUri())) {
                         if (probe != null) {
-                            BitmapFactory.decodeStream(probe, null, bounds);
+                            BitmapFactory.decodeStream(
+                                    new BoundedInputStream(probe, MAX_ART_SOURCE_BYTES), null, bounds);
                         }
+                    }
+                    // Unknown or absurd source dimensions: never decode at
+                    // inSampleSize=1 (a crafted cover could allocate GBs).
+                    // Fall through to the embedded-picture path instead.
+                    if (!isArtSourceSizeSane(bounds.outWidth, bounds.outHeight)) {
+                        throw new IOException("album art source size rejected: "
+                                + bounds.outWidth + "x" + bounds.outHeight);
                     }
                     int inSampleSize = 1;
-                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                        int limit = Math.max(1, effectiveSize * 2);
-                        while ((bounds.outHeight / inSampleSize) > limit
-                                || (bounds.outWidth / inSampleSize) > limit) {
-                            inSampleSize *= 2;
-                        }
+                    int limit = Math.max(1, effectiveSize * 2);
+                    while ((bounds.outHeight / inSampleSize) > limit
+                            || (bounds.outWidth / inSampleSize) > limit) {
+                        inSampleSize *= 2;
                     }
-                    try (InputStream is = appContext.getContentResolver().openInputStream(track.getAlbumArtUri())) {
+                    try (InputStream rawIs = appContext.getContentResolver().openInputStream(track.getAlbumArtUri());
+                         InputStream is = rawIs != null
+                                 ? new BoundedInputStream(rawIs, MAX_ART_SOURCE_BYTES) : null) {
                         if (is != null) {
                             BitmapFactory.Options opts = new BitmapFactory.Options();
                             opts.inSampleSize = inSampleSize;
@@ -1282,7 +1351,8 @@ public class AudioLibraryRepository {
                         retriever.setDataSource(appContext, track.getUri());
                     }
                     byte[] embedded = retriever.getEmbeddedPicture();
-                    if (embedded != null && embedded.length > 0) {
+                    if (embedded != null && embedded.length > 0
+                            && embedded.length <= MAX_ART_SOURCE_BYTES) {
                         bitmap = decodeSampledBitmap(embedded, effectiveSize, effectiveSize);
                     }
                 } catch (Throwable ignored) {
@@ -1293,6 +1363,7 @@ public class AudioLibraryRepository {
                 }
             }
 
+            bitmap = downscaleArtToLimit(bitmap, Math.max(1, effectiveSize * 2));
             if (bitmap != null) {
                 artCache.put(cacheKey, bitmap);
                 deliverArt(cacheKey, track.getId(), bitmap);
@@ -1446,10 +1517,68 @@ public class AudioLibraryRepository {
         return slash >= 0 && slash < trimmed.length() - 1 ? trimmed.substring(slash + 1) : trimmed;
     }
 
+    private static boolean isArtSourceSizeSane(int width, int height) {
+        return width > 0 && height > 0
+                && width <= MAX_ART_SOURCE_DIMENSION
+                && height <= MAX_ART_SOURCE_DIMENSION
+                && (long) width * (long) height <= MAX_ART_SOURCE_PIXELS;
+    }
+
+    /** Final guard for every art path (incl. OS thumbnails): nothing larger
+     *  than the limit is cached or handed to the UI. */
+    private static Bitmap downscaleArtToLimit(Bitmap bitmap, int limitPx) {
+        if (bitmap == null || bitmap.isRecycled()) return null;
+        int w = bitmap.getWidth();
+        int h = bitmap.getHeight();
+        if (w <= limitPx && h <= limitPx) return bitmap;
+        float scale = Math.min((float) limitPx / w, (float) limitPx / h);
+        int scaledW = Math.max(1, Math.round(w * scale));
+        int scaledH = Math.max(1, Math.round(h * scale));
+        Bitmap scaled = Bitmap.createScaledBitmap(bitmap, scaledW, scaledH, true);
+        if (scaled != bitmap) {
+            bitmap.recycle();
+        }
+        return scaled;
+    }
+
+    /** InputStream that fails once more than {@code maxBytes} are read. */
+    private static final class BoundedInputStream extends FilterInputStream {
+        private final long maxBytes;
+        private long readBytes = 0L;
+
+        BoundedInputStream(InputStream in, long maxBytes) {
+            super(in);
+            this.maxBytes = maxBytes;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0 && ++readBytes > maxBytes) {
+                throw new IOException("album art exceeds size limit");
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int n = super.read(buffer, offset, length);
+            if (n > 0) {
+                readBytes += n;
+                if (readBytes > maxBytes) {
+                    throw new IOException("album art exceeds size limit");
+                }
+            }
+            return n;
+        }
+    }
+
     private static Bitmap decodeSampledBitmap(byte[] data, int reqWidth, int reqHeight) {
+        if (data == null || data.length == 0 || data.length > MAX_ART_SOURCE_BYTES) return null;
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(data, 0, data.length, options);
+        if (!isArtSourceSizeSane(options.outWidth, options.outHeight)) return null;
         int inSampleSize = 1;
         int limitW = Math.max(1, reqWidth * 2);
         int limitH = Math.max(1, reqHeight * 2);
