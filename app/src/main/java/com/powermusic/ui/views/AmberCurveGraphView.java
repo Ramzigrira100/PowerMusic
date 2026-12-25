@@ -3,7 +3,6 @@ package com.powermusic.ui.views;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -15,513 +14,268 @@ import android.view.View;
 import androidx.annotation.Nullable;
 
 /**
- * 3D isometric frequency column analyzer & floating luminous EQ curve display.
- * Used by Amber Ember Console, Pulsar Vocal Studio, and ALA-101 Hybridization.
- *
- * Every extruded 3D bar, top cap, reflection, peak cap, and curve vertex is driven
- * strictly by real post-DSP spectrum bars and real EQ band gains — resting flat
- * cleanly when paused or silent.
+ * Voxel Waterfall frequency graph (approved design v3).
+ * Real post-DSP FFT bars are pushed into a rolling history; each past row
+ * recedes in perspective as 3D voxel columns (front + lighter top + darker
+ * side), coloured by level: cyan -> green -> violet -> magenta with a neon
+ * glow on peaks. Used by Amber, Pulsar and ALA-101 stages.
  */
 public class AmberCurveGraphView extends View {
 
-    private static final int BAR_COUNT = 24;
+    private static final int BANDS = 28;
+    private static final int ROWS = 14;
+    private static final long PUSH_MS = 85L;
 
     private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint floorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint innerBevelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint barFrontPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint barSidePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint barTopPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint barEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint reflPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint peakCapFrontPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint peakCapTopPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint curveGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint curveCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint pipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint nodeGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint nodeCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint eqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint facePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF panel = new RectF();
+    private final Path face = new Path();
 
-    private final RectF panelRect = new RectF();
-    private final RectF innerRect = new RectF();
-    private final Path curvePath = new Path();
-    private final Path fillPath = new Path();
-    private final Path eqPath = new Path();
-    private final Path facePath = new Path();
-    private final Path floorPath = new Path();
-    private final Path sheenPath = new Path();
-
-    private final float[] targetBars = new float[BAR_COUNT];
-    private final float[] displayBars = new float[BAR_COUNT];
-    private final float[] peakBars = new float[BAR_COUNT];
-    private final float[] peakHoldFrames = new float[BAR_COUNT];
-    private final float[] eqCurveDb = new float[BAR_COUNT];
-
+    private final float[] target = new float[BANDS];
+    private final float[] display = new float[BANDS];
+    private final float[] peaks = new float[BANDS];
+    private final float[][] history = new float[ROWS][BANDS];
+    private final float[] eqDb = new float[BANDS];
+    private boolean hasEq = false;
     private boolean playing = false;
-    private boolean hasEqCurve = false;
-    private boolean externallyDriven60fps = false;
+    private boolean external60 = false;
     private float density = 1f;
-
-    // Default burnt-amber studio palette (overridable per console via setAccentPalette)
-    private int colorPrimary = 0xFFFF6A1A;
-    private int colorBright = 0xFFFFC15E;
-    private int colorDeep = 0xFF7A2206;
+    private long lastPush = 0L;
     private int colorBorder = 0x66FF6A1A;
-
     private Shader bgShader;
-    private Shader fillShader;
-    private Shader barFrontShader;
-    private Shader reflShader;
-    private Shader floorShader;
-    private Shader sheenShader;
-    private int cachedW = -1;
-    private int cachedH = -1;
+    private int cachedW = -1, cachedH = -1;
 
-    public AmberCurveGraphView(Context context) {
-        super(context);
-        init(context);
-    }
+    public AmberCurveGraphView(Context c) { super(c); init(c); }
+    public AmberCurveGraphView(Context c, @Nullable AttributeSet a) { super(c, a); init(c); }
+    public AmberCurveGraphView(Context c, @Nullable AttributeSet a, int d) { super(c, a, d); init(c); }
 
-    public AmberCurveGraphView(Context context, @Nullable AttributeSet attrs) {
-        super(context, attrs);
-        init(context);
-    }
-
-    public AmberCurveGraphView(Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
-        super(context, attrs, defStyleAttr);
-        init(context);
-    }
-
-    private void init(Context context) {
-        density = context.getResources().getDisplayMetrics().density;
-
+    private void init(Context c) {
+        density = c.getResources().getDisplayMetrics().density;
         bgPaint.setStyle(Paint.Style.FILL);
-        floorPaint.setStyle(Paint.Style.FILL);
-
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(1.25f * density);
-
-        innerBevelPaint.setStyle(Paint.Style.STROKE);
-        innerBevelPaint.setStrokeWidth(0.9f * density);
-        innerBevelPaint.setColor(0x24FFFFFF);
-
+        borderPaint.setColor(colorBorder);
         gridPaint.setStyle(Paint.Style.STROKE);
-        gridPaint.setStrokeWidth(0.75f * density);
-        gridPaint.setColor(0x1EFFFFFF);
-        gridPaint.setPathEffect(new DashPathEffect(new float[]{2.5f * density, 3.5f * density}, 0f));
-
-        barFrontPaint.setStyle(Paint.Style.FILL);
-        barSidePaint.setStyle(Paint.Style.FILL);
-        barTopPaint.setStyle(Paint.Style.FILL);
-        barEdgePaint.setStyle(Paint.Style.STROKE);
-        barEdgePaint.setStrokeWidth(Math.max(0.7f, 0.85f * density));
-
-        reflPaint.setStyle(Paint.Style.FILL);
-        peakCapFrontPaint.setStyle(Paint.Style.FILL);
-        peakCapTopPaint.setStyle(Paint.Style.FILL);
-
-        curveGlowPaint.setStyle(Paint.Style.STROKE);
-        curveGlowPaint.setStrokeCap(Paint.Cap.ROUND);
-        curveGlowPaint.setStrokeJoin(Paint.Join.ROUND);
-        curveGlowPaint.setStrokeWidth(4.8f * density);
-
-        curveCorePaint.setStyle(Paint.Style.STROKE);
-        curveCorePaint.setStrokeCap(Paint.Cap.ROUND);
-        curveCorePaint.setStrokeJoin(Paint.Join.ROUND);
-        curveCorePaint.setStrokeWidth(1.75f * density);
-
-        eqPaint.setStyle(Paint.Style.STROKE);
-        eqPaint.setStrokeWidth(1.05f * density);
-        eqPaint.setPathEffect(new DashPathEffect(new float[]{3.5f * density, 3f * density}, 0f));
-
-        fillPaint.setStyle(Paint.Style.FILL);
-        pipPaint.setStyle(Paint.Style.FILL);
-        nodeGlowPaint.setStyle(Paint.Style.FILL);
-        nodeCorePaint.setStyle(Paint.Style.FILL);
-        sheenPaint.setStyle(Paint.Style.FILL);
-
+        gridPaint.setStrokeWidth(0.7f * density);
+        gridPaint.setColor(0x22FFFFFF);
+        facePaint.setStyle(Paint.Style.FILL);
+        glowPaint.setStyle(Paint.Style.FILL);
         labelPaint.setTextSize(7.2f * density);
         labelPaint.setTypeface(Typeface.MONOSPACE);
-        labelPaint.setColor(0xAA94A3B8);
-
-        applyAccentPaints();
+        labelPaint.setColor(0xBB94A3B8);
     }
 
-    /** Optional per-skin 3D palette override (keeps amber default if not called). */
     public void setAccentPalette(int primary, int bright, int deep, int border) {
-        if (this.colorPrimary == primary
-                && this.colorBright == bright
-                && this.colorDeep == deep
-                && this.colorBorder == border) {
-            return;
-        }
-        this.colorPrimary = primary;
-        this.colorBright = bright;
-        this.colorDeep = deep;
-        this.colorBorder = border;
-        applyAccentPaints();
-        if (cachedW > 0 && cachedH > 0) {
-            rebuildShaders(cachedW, cachedH);
-        }
+        colorBorder = border;
+        borderPaint.setColor(border);
         invalidate();
     }
 
-    private void applyAccentPaints() {
-        borderPaint.setColor(colorBorder);
-        barSidePaint.setColor(withAlpha(colorDeep, 232));
-        barTopPaint.setColor(withAlpha(colorBright, 245));
-        barEdgePaint.setColor(withAlpha(0xFFFFFFFF, 76));
-        peakCapFrontPaint.setColor(withAlpha(colorBright, 245));
-        peakCapTopPaint.setColor(0xF0FFFFFF);
-        curveGlowPaint.setColor(withAlpha(colorPrimary, 66));
-        curveCorePaint.setColor(withAlpha(colorBright, 225));
-        eqPaint.setColor(withAlpha(colorBright, 118));
-        pipPaint.setColor(withAlpha(colorPrimary, 215));
-        nodeGlowPaint.setColor(withAlpha(colorPrimary, 115));
-        nodeCorePaint.setColor(0xFFFFF4DC);
-    }
-
-    public void setPlaying(boolean playing) {
-        if (this.playing == playing) return;
-        this.playing = playing;
-        if (!playing) {
-            for (int i = 0; i < BAR_COUNT; i++) {
-                targetBars[i] = 0f;
-            }
-        }
+    public void setPlaying(boolean p) {
+        if (playing == p) return;
+        playing = p;
+        if (!p) java.util.Arrays.fill(target, 0f);
         invalidate();
     }
 
-    public void setExternallyDriven60fps(boolean external) {
-        this.externallyDriven60fps = external;
-    }
+    public void setExternallyDriven60fps(boolean e) { external60 = e; }
 
     public void updateSpectrum(@Nullable float[] bars) {
         if (bars != null && bars.length > 0 && playing) {
-            for (int i = 0; i < BAR_COUNT; i++) {
-                int src = Math.min(bars.length - 1, (i * bars.length) / BAR_COUNT);
+            for (int i = 0; i < BANDS; i++) {
+                // log-ish sampling across the real FFT bars
+                double f = Math.pow(i / (double) (BANDS - 1), 1.35);
+                int src = Math.min(bars.length - 1, (int) Math.round(f * (bars.length - 1)));
                 float v = bars[src];
-                targetBars[i] = Float.isFinite(v) ? Math.max(0f, Math.min(1f, v)) : 0f;
+                target[i] = Float.isFinite(v) ? Math.max(0f, Math.min(1f, v)) : 0f;
             }
         } else if (!playing) {
-            for (int i = 0; i < BAR_COUNT; i++) targetBars[i] = 0f;
+            java.util.Arrays.fill(target, 0f);
         }
-        if (!externallyDriven60fps) {
-            stepSmooth();
-            invalidate();
-        }
+        if (!external60) { step(); invalidate(); }
     }
 
     public void setEqBandsDb(@Nullable float[] gains10) {
         if (gains10 == null || gains10.length < 10) return;
-        hasEqCurve = true;
-        for (int i = 0; i < BAR_COUNT; i++) {
-            float pos = (i / (float) (BAR_COUNT - 1)) * 9f;
-            int i0 = Math.min(9, (int) Math.floor(pos));
-            int i1 = Math.min(9, i0 + 1);
-            float f = pos - i0;
-            eqCurveDb[i] = gains10[i0] * (1f - f) + gains10[i1] * f;
-        }
-        invalidate();
-    }
-
-    public void stepUnifiedRenderFrame() {
-        if (stepSmooth()) {
-            invalidate();
+        hasEq = true;
+        for (int i = 0; i < BANDS; i++) {
+            float pos = (i / (float) (BANDS - 1)) * 9f;
+            int i0 = Math.min(9, (int) pos), i1 = Math.min(9, i0 + 1);
+            eqDb[i] = gains10[i0] * (1f - (pos - i0)) + gains10[i1] * (pos - i0);
         }
     }
 
-    private boolean stepSmooth() {
+    public void stepUnifiedRenderFrame() { if (step()) invalidate(); }
+
+    private boolean step() {
         boolean changed = false;
-        for (int i = 0; i < BAR_COUNT; i++) {
-            float t = playing ? targetBars[i] : 0f;
-            float rate = t > displayBars[i] ? 0.46f : 0.16f;
-            float next = displayBars[i] + (t - displayBars[i]) * rate;
-            if (next < 0.004f) next = 0f;
-            if (Math.abs(next - displayBars[i]) > 0.0025f) {
-                changed = true;
-            }
-            displayBars[i] = next;
-
-            // Ballistic 3D floating peak cap
-            if (next >= peakBars[i]) {
-                peakBars[i] = next;
-                peakHoldFrames[i] = 10f;
-                if (next > 0.004f) changed = true;
-            } else if (peakHoldFrames[i] > 0f) {
-                peakHoldFrames[i] -= 1f;
-                changed = true;
-            } else if (peakBars[i] > 0f) {
-                peakBars[i] = Math.max(next, peakBars[i] - 0.014f);
-                if (peakBars[i] < 0.004f) peakBars[i] = 0f;
+        for (int i = 0; i < BANDS; i++) {
+            float t = playing ? target[i] : 0f;
+            float rate = t > display[i] ? 0.5f : 0.18f;
+            float n = display[i] + (t - display[i]) * rate;
+            if (n < 0.004f) n = 0f;
+            if (Math.abs(n - display[i]) > 0.002f) changed = true;
+            display[i] = n;
+            peaks[i] = Math.max(n, peaks[i] - 0.008f);
+        }
+        long now = System.currentTimeMillis();
+        if (playing && now - lastPush >= PUSH_MS) {
+            lastPush = now;
+            // shift history back, newest at row 0
+            for (int r = ROWS - 1; r > 0; r--)
+                System.arraycopy(history[r - 1], 0, history[r], 0, BANDS);
+            System.arraycopy(display, 0, history[0], 0, BANDS);
+            changed = true;
+        } else if (!playing) {
+            boolean any = false;
+            for (int r = 0; r < ROWS && !any; r++)
+                for (int i = 0; i < BANDS; i++) if (history[r][i] > 0.004f) { any = true; break; }
+            if (any && now - lastPush >= PUSH_MS) {
+                lastPush = now;
+                for (int r = ROWS - 1; r > 0; r--)
+                    System.arraycopy(history[r - 1], 0, history[r], 0, BANDS);
+                java.util.Arrays.fill(history[0], 0f);
                 changed = true;
             }
         }
         return changed;
     }
 
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        cachedW = w;
-        cachedH = h;
-        if (w <= 0 || h <= 0) return;
-        rebuildShaders(w, h);
+    /** Saturated neon colour by level: cyan, green, violet, magenta. */
+    private static int levelColor(float v, float brighten) {
+        float x = Math.max(0f, Math.min(1f, v));
+        int c;
+        if (x < 0.35f) c = blend(0xFF00E5FF, 0xFF00FF87, x / 0.35f);
+        else if (x < 0.65f) c = blend(0xFF00FF87, 0xFF7C4DFF, (x - 0.35f) / 0.30f);
+        else if (x < 0.85f) c = blend(0xFF7C4DFF, 0xFFFF00E5, (x - 0.65f) / 0.20f);
+        else c = blend(0xFFFF00E5, 0xFFFF2D55, (x - 0.85f) / 0.15f);
+        if (brighten > 1f) c = lighten(c, brighten - 1f);
+        else if (brighten < 1f) c = darken(c, brighten);
+        return c;
     }
 
-    private void rebuildShaders(int w, int h) {
-        float gy0 = 13f * density;
-        float gy1 = h - 25f * density;
-        float baseLineY = Math.max(gy0 + 20f * density, gy1);
+    private static int blend(int a, int b, float f) {
+        f = Math.max(0f, Math.min(1f, f));
+        return Color.rgb(
+                Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * f),
+                Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * f),
+                Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f));
+    }
+    private static int darken(int c, float f) {
+        return Color.rgb(Math.round(Color.red(c) * f), Math.round(Color.green(c) * f), Math.round(Color.blue(c) * f));
+    }
+    private static int lighten(int c, float f) {
+        f = Math.min(1f, f);
+        return Color.rgb(
+                Math.round(Color.red(c) + (255 - Color.red(c)) * f),
+                Math.round(Color.green(c) + (255 - Color.green(c)) * f),
+                Math.round(Color.blue(c) + (255 - Color.blue(c)) * f));
+    }
+    private static int alpha(int c, int a) { return (c & 0x00FFFFFF) | (Math.max(0, Math.min(255, a)) << 24); }
 
-        bgShader = new LinearGradient(
-                0f, 0f, 0f, h,
-                new int[]{0xFF141820, 0xFF0D1016, 0xFF080A0F},
-                new float[]{0f, 0.58f, 1f},
-                Shader.TileMode.CLAMP);
-
-        barFrontShader = new LinearGradient(
-                0f, gy0, 0f, baseLineY,
-                new int[]{withAlpha(colorBright, 245), withAlpha(colorPrimary, 232), withAlpha(colorDeep, 220)},
-                new float[]{0f, 0.45f, 1f},
-                Shader.TileMode.CLAMP);
-
-        reflShader = new LinearGradient(
-                0f, baseLineY, 0f, baseLineY + 12f * density,
-                new int[]{withAlpha(colorPrimary, 88), withAlpha(colorPrimary, 0)},
-                null,
-                Shader.TileMode.CLAMP);
-
-        floorShader = new LinearGradient(
-                0f, baseLineY - 4f * density, 0f, h - 10f * density,
-                new int[]{withAlpha(colorPrimary, 26), 0x10FFFFFF, 0x00000000},
-                new float[]{0f, 0.38f, 1f},
-                Shader.TileMode.CLAMP);
-
-        fillShader = new LinearGradient(
-                0f, gy0, 0f, baseLineY,
-                new int[]{withAlpha(colorPrimary, 64), withAlpha(colorPrimary, 16), 0x00000000},
-                new float[]{0f, 0.58f, 1f},
-                Shader.TileMode.CLAMP);
-
-        sheenShader = new LinearGradient(
-                0f, 0f, w * 0.65f, h * 0.55f,
-                new int[]{0x18FFFFFF, 0x06FFFFFF, 0x00FFFFFF},
-                new float[]{0f, 0.48f, 1f},
-                Shader.TileMode.CLAMP);
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        cachedW = w; cachedH = h;
+        if (w > 0 && h > 0)
+            bgShader = new LinearGradient(0, 0, 0, h,
+                    new int[]{0xFF10141F, 0xFF0A0D16, 0xFF05070D}, null, Shader.TileMode.CLAMP);
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
+    @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        int w = getWidth();
-        int h = getHeight();
+        int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-
-        if (w != cachedW || h != cachedH || bgShader == null) {
-            cachedW = w;
-            cachedH = h;
-            rebuildShaders(w, h);
-        }
-
-        float pad = 1.5f * density;
-        float corner = 10f * density;
-        panelRect.set(pad, pad, w - pad, h - pad);
-
-        // 1. Recessed dark 3D glass chassis well
+        if (w != cachedW || h != cachedH || bgShader == null) onSizeChanged(w, h, 0, 0);
+        float pad = 1.5f * density, corner = 10f * density;
+        panel.set(pad, pad, w - pad, h - pad);
         bgPaint.setShader(bgShader);
-        canvas.drawRoundRect(panelRect, corner, corner, bgPaint);
+        canvas.drawRoundRect(panel, corner, corner, bgPaint);
 
-        // Subtle recessed inner bevel highlight
-        innerRect.set(pad + 1.4f * density, pad + 1.4f * density, w - pad - 1.4f * density, h - pad - 1.4f * density);
-        canvas.drawRoundRect(innerRect, corner - 1f * density, corner - 1f * density, innerBevelPaint);
+        float gx0 = 10f * density, gx1 = w - 12f * density;
+        float gyTop = 12f * density, gyBase = h - 24f * density;
+        float gw = Math.max(20f, gx1 - gx0), gh = Math.max(24f, gyBase - gyTop);
 
-        // Plot bounds leaving clean space on right/top for 3D extrusion & clean bottom axis footer
-        float gx0 = 11f * density;
-        float gx1 = w - 13f * density;
-        float gy0 = 13f * density;
-        float gy1 = h - 25f * density;
-        float gw = Math.max(20f, gx1 - gx0);
-        float gh = Math.max(24f, gy1 - gy0);
-        float baseLineY = gy1;
-
-        // 3D extrusion depth offset proportional to slot size
-        float slotW = gw / BAR_COUNT;
-        float barW = Math.max(2.2f * density, slotW * 0.60f);
-        float depthX = Math.min(4.2f * density, Math.max(2.0f * density, slotW * 0.34f));
-        float depthY = Math.min(4.6f * density, Math.max(2.1f * density, depthX * 0.92f));
-
-        // 2. Perspective 3D studio stage floor apron
-        floorPath.reset();
-        floorPath.moveTo(gx0, baseLineY);
-        floorPath.lineTo(gx1 + depthX, baseLineY);
-        floorPath.lineTo(gx1 + depthX + 2f * density, Math.min(h - 13f * density, baseLineY + 12f * density));
-        floorPath.lineTo(Math.max(4f * density, gx0 - 2f * density), Math.min(h - 13f * density, baseLineY + 12f * density));
-        floorPath.close();
-        floorPaint.setShader(floorShader);
-        canvas.drawPath(floorPath, floorPaint);
-
-        // 3. Back recessed crosshair grid (shifted back slightly by depthX/depthY for genuine 3D parallax)
-        float backX0 = gx0 + depthX;
-        float backX1 = gx1 + depthX;
-        float backY0 = Math.max(4f * density, gy0 - depthY);
-        float backY1 = baseLineY - depthY;
-        for (int r = 0; r <= 3; r++) {
-            float y = backY0 + (backY1 - backY0) * (r / 3f);
-            canvas.drawLine(backX0, y, backX1, y, gridPaint);
-        }
-        for (int c = 0; c <= 4; c++) {
-            float x = backX0 + (backX1 - backX0) * (c / 4f);
-            canvas.drawLine(x, backY0, x, backY1, gridPaint);
-            // Perspective floor depth guide connecting back grid to front baseline
-            float fx = gx0 + gw * (c / 4f);
-            canvas.drawLine(fx, baseLineY, x, backY1, gridPaint);
-        }
-
-        // 4. Optional subtle EQ response dashed overlay on the back plane
-        if (hasEqCurve) {
-            eqPath.reset();
-            for (int i = 0; i < BAR_COUNT; i++) {
-                float x = backX0 + (i / (float) (BAR_COUNT - 1)) * gw;
-                float norm = Math.max(0f, Math.min(1f, (eqCurveDb[i] + 15f) / 30f));
-                float y = backY1 - norm * (backY1 - backY0);
-                if (i == 0) eqPath.moveTo(x, y);
-                else eqPath.lineTo(x, y);
-            }
-            canvas.drawPath(eqPath, eqPaint);
-        }
-
-        // 5. Render 24 true 3D isometric extruded frequency columns (left-to-right painter's order)
-        barFrontPaint.setShader(barFrontShader);
-        reflPaint.setShader(reflShader);
-        float maxBarH = gh * 0.88f;
-        float minStub = 2.6f * density;
-        int peakIdx = 0;
-        float peakVal = 0f;
-
-        for (int i = 0; i < BAR_COUNT; i++) {
-            float v = displayBars[i];
-            if (v > peakVal) {
-                peakVal = v;
-                peakIdx = i;
-            }
-            float bh = Math.max(minStub, v * maxBarH);
-            float x0 = gx0 + i * slotW + (slotW - barW) * 0.5f;
-            float x1 = x0 + barW;
-            float yTop = baseLineY - bh;
-
-            // 5a. Subtle mirror reflection under the glass floor
-            if (v > 0.02f) {
-                float rh = Math.min(11f * density, bh * 0.24f);
-                canvas.drawRect(x0, baseLineY + 1f * density, x1, baseLineY + 1f * density + rh, reflPaint);
-            }
-
-            // 5b. Right 3D extruded depth side face
-            facePath.reset();
-            facePath.moveTo(x1, yTop);
-            facePath.lineTo(x1 + depthX, yTop - depthY);
-            facePath.lineTo(x1 + depthX, baseLineY - depthY);
-            facePath.lineTo(x1, baseLineY);
-            facePath.close();
-            int sideAlpha = v > 0.02f ? 228 : 110;
-            barSidePaint.setColor(withAlpha(darken(colorDeep, 0.72f), sideAlpha));
-            canvas.drawPath(facePath, barSidePaint);
-
-            // 5c. Front lit gradient face
-            if (v > 0.02f) {
-                canvas.drawRect(x0, yTop, x1, baseLineY, barFrontPaint);
-            } else {
-                barSidePaint.setColor(withAlpha(colorDeep, 130));
-                canvas.drawRect(x0, yTop, x1, baseLineY, barSidePaint);
-            }
-
-            // 5d. Bright angled 3D top cap face
-            facePath.reset();
-            facePath.moveTo(x0, yTop);
-            facePath.lineTo(x0 + depthX, yTop - depthY);
-            facePath.lineTo(x1 + depthX, yTop - depthY);
-            facePath.lineTo(x1, yTop);
-            facePath.close();
-            int topAlpha = v > 0.02f ? Math.min(255, Math.round(185 + v * 70)) : 120;
-            barTopPaint.setColor(withAlpha(v > 0.72f ? lighten(colorBright, 0.35f) : colorBright, topAlpha));
-            canvas.drawPath(facePath, barTopPaint);
-
-            // 5e. Crisp specular edge along top-front lip & left highlight edge
-            if (v > 0.04f) {
-                canvas.drawLine(x0, yTop, x1, yTop, barEdgePaint);
-                canvas.drawLine(x0, yTop, x0, baseLineY, barEdgePaint);
-            }
-
-            // 5f. Independent 3D floating ballistic peak cap
-            float pv = peakBars[i];
-            if (pv > v + 0.045f && pv > 0.06f) {
-                float pCapY = baseLineY - pv * maxBarH - 2.0f * density;
-                float pH = Math.max(1.8f * density, 2.2f * density);
-                canvas.drawRect(x0, pCapY - pH, x1, pCapY, peakCapFrontPaint);
-                facePath.reset();
-                facePath.moveTo(x0, pCapY - pH);
-                facePath.lineTo(x0 + depthX, pCapY - pH - depthY * 0.85f);
-                facePath.lineTo(x1 + depthX, pCapY - pH - depthY * 0.85f);
-                facePath.lineTo(x1, pCapY - pH);
-                facePath.close();
-                canvas.drawPath(facePath, peakCapTopPaint);
+        // perspective: back rows narrower, higher, dimmer (depth fog kept light)
+        for (int r = ROWS - 1; r >= 0; r--) {
+            float depth = r / (float) (ROWS - 1);          // 0 front, 1 back
+            float scale = 1f - depth * 0.34f;
+            float rowW = gw * scale;
+            float rowX0 = gx0 + (gw - rowW) * 0.5f + depth * 6f * density;
+            float rowBase = gyBase - depth * gh * 0.34f;
+            float maxH = gh * 0.62f * scale;
+            float slot = rowW / BANDS;
+            float barW = Math.max(1.6f * density, slot * 0.72f);
+            float dx = Math.min(3.6f * density, slot * 0.32f) * scale;
+            float dy = dx * 0.85f;
+            int fog = Math.round(255 - depth * 70);        // light fog, keep glow
+            float[] row = (r == 0) ? display : history[r];
+            for (int i = 0; i < BANDS; i++) {
+                float v = row[i];
+                if (v < 0.015f) continue;
+                float bh = Math.max(2f * density, v * maxH);
+                float x0 = rowX0 + i * slot + (slot - barW) * 0.5f;
+                float x1 = x0 + barW;
+                float yT = rowBase - bh;
+                int col = levelColor(v, 1f);
+                // neon glow on strong front columns
+                if (r < 3 && v > 0.55f) {
+                    glowPaint.setColor(alpha(col, Math.round(70 * (v - 0.4f))));
+                    float g = 3.2f * density;
+                    canvas.drawRect(x0 - g, yT - g, x1 + dx + g, rowBase, glowPaint);
+                }
+                // side face (darker)
+                face.reset();
+                face.moveTo(x1, yT); face.lineTo(x1 + dx, yT - dy);
+                face.lineTo(x1 + dx, rowBase - dy); face.lineTo(x1, rowBase);
+                face.close();
+                facePaint.setColor(alpha(levelColor(v, 0.55f), fog));
+                canvas.drawPath(face, facePaint);
+                // front face
+                facePaint.setColor(alpha(col, fog));
+                canvas.drawRect(x0, yT, x1, rowBase, facePaint);
+                // top face (brightest)
+                face.reset();
+                face.moveTo(x0, yT); face.lineTo(x0 + dx, yT - dy);
+                face.lineTo(x1 + dx, yT - dy); face.lineTo(x1, yT);
+                face.close();
+                facePaint.setColor(alpha(levelColor(v, 1.45f), fog));
+                canvas.drawPath(face, facePaint);
             }
         }
 
-        // 6. Floating luminous contour curve over the 3D column crests (subtle glow ribbon)
-        curvePath.reset();
-        fillPath.reset();
-        float prevX = gx0;
-        float prevY = baseLineY;
-        for (int i = 0; i < BAR_COUNT; i++) {
-            float v = displayBars[i];
-            float cx = gx0 + i * slotW + slotW * 0.5f;
-            float cy = baseLineY - Math.max(minStub, v * maxBarH) - 1.0f * density;
-            if (i == 0) {
-                curvePath.moveTo(cx, cy);
-                fillPath.moveTo(cx, baseLineY);
-                fillPath.lineTo(cx, cy);
-            } else {
-                float midX = (prevX + cx) * 0.5f;
-                curvePath.cubicTo(midX, prevY, midX, cy, cx, cy);
-                fillPath.cubicTo(midX, prevY, midX, cy, cx, cy);
+        // peak caps on the front row
+        float slot = gw / BANDS;
+        float barW = Math.max(1.6f * density, slot * 0.72f);
+        float maxH = gh * 0.62f;
+        for (int i = 0; i < BANDS; i++) {
+            float pv = peaks[i];
+            if (pv < 0.08f || pv <= display[i] + 0.03f) continue;
+            float x0 = gx0 + i * slot + (slot - barW) * 0.5f;
+            float y = gyBase - pv * maxH - 2f * density;
+            facePaint.setColor(alpha(levelColor(pv, 1.5f), 235));
+            canvas.drawRect(x0, y - 1.8f * density, x0 + barW, y, facePaint);
+        }
+
+        // faint EQ response line over the crest
+        if (hasEq) {
+            Path eq = new Path();
+            for (int i = 0; i < BANDS; i++) {
+                float x = gx0 + (i + 0.5f) * slot;
+                float norm = Math.max(0f, Math.min(1f, (eqDb[i] + 15f) / 30f));
+                float y = gyBase - gh * 0.10f - norm * gh * 0.55f;
+                if (i == 0) eq.moveTo(x, y); else eq.lineTo(x, y);
             }
-            prevX = cx;
-            prevY = cy;
-        }
-        fillPath.lineTo(gx0 + (BAR_COUNT - 1) * slotW + slotW * 0.5f, baseLineY);
-        fillPath.close();
-
-        if (peakVal > 0.02f) {
-            fillPaint.setShader(fillShader);
-            canvas.drawPath(fillPath, fillPaint);
-            canvas.drawPath(curvePath, curveGlowPaint);
-            canvas.drawPath(curvePath, curveCorePaint);
-
-            // Glowing real spectral peak beacon above highest 3D column
-            float px = gx0 + peakIdx * slotW + slotW * 0.5f + depthX * 0.4f;
-            float py = baseLineY - peakVal * maxBarH - depthY * 0.6f;
-            canvas.drawCircle(px, py, 6.8f * density, nodeGlowPaint);
-            canvas.drawCircle(px, py, 2.5f * density, nodeCorePaint);
+            Paint eqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            eqPaint.setStyle(Paint.Style.STROKE);
+            eqPaint.setStrokeWidth(1f * density);
+            eqPaint.setColor(0x66FFFFFF);
+            canvas.drawPath(eq, eqPaint);
         }
 
-        // 7. Diagonal subtle glass reflection sheen
-        sheenPath.reset();
-        sheenPath.moveTo(pad + 2f * density, pad + corner);
-        sheenPath.lineTo(w * 0.62f, pad + 2f * density);
-        sheenPath.lineTo(w * 0.24f, h * 0.52f);
-        sheenPath.lineTo(pad + 2f * density, h * 0.36f);
-        sheenPath.close();
-        sheenPaint.setShader(sheenShader);
-        canvas.drawPath(sheenPath, sheenPaint);
-
-        // 8. Clean non-overlapping axis labels + 3 centered band energy pips (LOW | MID | HIGH)
         float labelY = h - 5.2f * density;
         labelPaint.setTextAlign(Paint.Align.LEFT);
         canvas.drawText("60Hz", gx0, labelY, labelPaint);
@@ -529,46 +283,6 @@ public class AmberCurveGraphView extends View {
         canvas.drawText("1kHz", (gx0 + gx1) * 0.5f, labelY, labelPaint);
         labelPaint.setTextAlign(Paint.Align.RIGHT);
         canvas.drawText("16kHz", gx1, labelY, labelPaint);
-
-        // Pips placed cleanly inside dedicated open slots between labels (no overlap)
-        float[] pipCenters = {
-                gx0 + gw * 0.28f,
-                gx0 + gw * 0.72f
-        };
-        for (int k = 0; k < 2; k++) {
-            int s0 = k * 12;
-            float avg = 0f;
-            for (int j = s0; j < s0 + 12 && j < BAR_COUNT; j++) avg += displayBars[j];
-            avg /= 12f;
-            float pw = 22f * density;
-            float filledW = Math.max(3f * density, avg * pw);
-            float py = h - 8.2f * density;
-            barSidePaint.setColor(0x28FFFFFF);
-            canvas.drawRoundRect(pipCenters[k] - pw * 0.5f, py, pipCenters[k] + pw * 0.5f,
-                    py + 2.6f * density, 1.3f * density, 1.3f * density, barSidePaint);
-            canvas.drawRoundRect(pipCenters[k] - pw * 0.5f, py, pipCenters[k] - pw * 0.5f + filledW,
-                    py + 2.6f * density, 1.3f * density, 1.3f * density, pipPaint);
-        }
-
-        // Outer neon hairline border
-        canvas.drawRoundRect(panelRect, corner, corner, borderPaint);
-    }
-
-    private static int withAlpha(int color, int alpha) {
-        return (color & 0x00FFFFFF) | (Math.max(0, Math.min(255, alpha)) << 24);
-    }
-
-    private static int darken(int color, float factor) {
-        int r = Math.max(0, Math.round(Color.red(color) * factor));
-        int g = Math.max(0, Math.round(Color.green(color) * factor));
-        int b = Math.max(0, Math.round(Color.blue(color) * factor));
-        return Color.rgb(r, g, b);
-    }
-
-    private static int lighten(int color, float factor) {
-        int r = Math.min(255, Math.round(Color.red(color) + (255 - Color.red(color)) * factor));
-        int g = Math.min(255, Math.round(Color.green(color) + (255 - Color.green(color)) * factor));
-        int b = Math.min(255, Math.round(Color.blue(color) + (255 - Color.blue(color)) * factor));
-        return Color.rgb(r, g, b);
+        canvas.drawRoundRect(panel, corner, corner, borderPaint);
     }
 }
