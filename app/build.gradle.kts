@@ -10,8 +10,8 @@ android {
     applicationId = "com.powermusic.remix"
     minSdk = 24
     targetSdk = 36
-    versionCode = 87
-    versionName = "6.2.25"
+    versionCode = 88
+    versionName = "6.2.26"
 
   }
 

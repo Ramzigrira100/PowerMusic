@@ -168,7 +168,8 @@ public class DiscoVuGlassView extends View {
     private int clipEventCount = 0;
 
     private int sampleRateHz = 44100;
-    private int bitDepth = 24;
+    private int bitDepth = 0; // 0 = unknown until a real PCM format arrives; never assumed 24
+    private boolean metricsEstimated = false; // Visualizer FFT fallback: VU/Bass are EST
     private String modeTitle = "DISCO MODE";
 
     // Gain L / R knobs (-12.0dB .. +18.0dB unified manual gain, default 0.0dB)
@@ -436,8 +437,17 @@ public class DiscoVuGlassView extends View {
         if (isShown()) invalidate();
     }
 
+    /** True while VU/Bass come from the Visualizer FFT EST fallback. */
+    public void setMetricsEstimated(boolean estimated) {
+        if (this.metricsEstimated != estimated) {
+            this.metricsEstimated = estimated;
+            cachedBassDbTenths = Integer.MIN_VALUE;
+            if (isShown()) invalidate();
+        }
+    }
+
     public void setBitDepth(int bitDepth) {
-        this.bitDepth = bitDepth > 0 ? bitDepth : 24;
+        this.bitDepth = Math.max(0, bitDepth);
         if (isShown()) invalidate();
     }
 
@@ -1022,7 +1032,9 @@ public class DiscoVuGlassView extends View {
         canvas.drawRoundRect(specTrayRect, 7f * density, 7f * density, specTrayBorderPaint);
         drawHorizontalSpectrum(canvas, specTrayRect);
 
-        canvas.drawText("120Hz SUB-BASS METER • 32-BAND SPECTRUM ANALYZER", w * 0.5f, trayBottom + 8.0f * density, captionTextPaint);
+        canvas.drawText(metricsEstimated
+                ? "120Hz SUB-BASS • 32-BAND SPECTRUM • VU/BASS EST"
+                : "120Hz SUB-BASS METER • 32-BAND SPECTRUM ANALYZER", w * 0.5f, trayBottom + 8.0f * density, captionTextPaint);
 
         // 4. Bottom Flanks: GAIN L Knob + 3 Quick-Mode Buttons + GAIN R Knob
         float bottomTop = trayBottom + 12f * density;
@@ -1261,7 +1273,8 @@ public class DiscoVuGlassView extends View {
         int dbTenths = Math.round(dispDb * 10f);
         if (dbTenths != cachedBassDbTenths) {
             cachedBassDbTenths = dbTenths;
-            cachedBassDbStr = dispDb <= -45f ? "--.-VU" : String.format(Locale.US, "%.1fdB VU", dbTenths / 10f);
+            cachedBassDbStr = dispDb <= -45f ? "--.-VU"
+                    : String.format(Locale.US, metricsEstimated ? "%.1fdB VU EST" : "%.1fdB VU", dbTenths / 10f);
         }
         String finalDbStr = cachedBassDbStr;
         // MAX = the red zone: bass at/above +4.5 dB VU (norm 0.84).

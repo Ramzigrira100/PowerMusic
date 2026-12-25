@@ -4,8 +4,8 @@
 
     <string name="default_track_title">Neon Waveform Ready</string>
     <string name="default_track_artist">Select or import any audio file</string>
-    <string name="badge_hifi">Hi-Fi</string>
-    <string name="badge_default_bitrate">320 kbps</string>
+    <string name="badge_hifi">--</string>
+    <string name="badge_default_bitrate">-- kbps</string>
     <string name="badge_lyrics">Lyrics</string>
     <string name="time_zero">0:00</string>
 
@@ -207,7 +207,7 @@
     <string name="fx_auto_device_eq">Per-Device Auto-EQ Profile</string>
     <string name="fx_haptic_bass">Haptic Bass Beat Sync</string>
     <string name="fx_edge_glow">Neon Edge Beat Lighting</string>
-    <string name="sheet_crossfade">Crossfade Transition</string>
+    <string name="sheet_crossfade">Track-End Volume Fade</string>
     <string name="crossfade_off">Off</string>
     <string name="crossfade_2s">2s</string>
     <string name="crossfade_4s">4s</string>
@@ -301,7 +301,7 @@
 
     <string name="smart_audio_section">Smart Psychoacoustics &amp; Export</string>
     <string name="smart_night_whisper">Night Whisper Loudness Curve</string>
-    <string name="smart_beat_crossfade">Beat-Synced &amp; HPF DJ Crossfade</string>
+    <string name="smart_beat_crossfade">Beat-Synced &amp; HPF DJ Fade-Out</string>
     <string name="smart_ambient_clarity_fmt">Ambient Noise Clarity (2.7kHz): %d%%</string>
     <string name="btn_sample_room_noise">Measure Room Noise &amp; Auto-Tune</string>
     <string name="ambient_sample_result_fmt">Room noise %1$.1f dBFS • Clarity tuned to %2$d%%</string>
@@ -381,7 +381,7 @@
     <string name="pro_ear_fatigue">Ear Fatigue Guard (5.8kHz Shelf)</string>
     <string name="pro_sub_harmonic_fmt">Pure 2nd-Harmonic Sub Warmth: %d%%</string>
     <string name="pro_transient_attack_fmt">Transient Attack Shaper: %+d%%</string>
-    <string name="pro_live_telemetry_fmt">DSP Telemetry • TP Guard: %1$.1f dB | Lim GR: %2$.2f dB | Sync: %3$+.1f dB | Notch: %4$.1f dB | Fatigue: %5$.1f dB</string>
+    <string name="pro_live_telemetry_fmt">DSP Telemetry • TP Guard: %1$.1f dB | GR Σ (protection): %2$.2f dB | Sync: %3$+.1f dB | Notch: %4$.1f dB | Fatigue: %5$.1f dB</string>
     <string name="cd_emblem_3d">Interactive 3D App Emblem — Tap to Spin</string>
 
     <!-- NeuroBass Lab (Psychoacoustic Scientific Lab) -->
@@ -459,8 +459,8 @@
     <string name="neuro_live_fmt">LIVE • %s</string>
     <string name="neuro_mel_title">MEL-SPECTROGRAM • PSYCHOACOUSTIC LOUDNESS</string>
     <string name="neuro_mel_caption_fmt">Bass perception changes with volume • BASS %1$d%% at VOL %2$d%% ≠ VOL 52%%</string>
-    <string name="neuro_spatial_title">BINAURAL SPATIAL MAP</string>
-    <string name="neuro_spatial_footer_fmt">Spatial RMS: %1$s • Width: %2$s°</string>
+    <string name="neuro_spatial_title">BINAURAL SPATIAL MAP EST</string>
+    <string name="neuro_spatial_footer_fmt">Spatial ratio EST: %1$s • Width EST: %2$s°</string>
     <string name="neuro_metrics_title">SCIENTIFIC METRICS</string>
     <string name="metric_lufs">LUFS</string>
     <string name="metric_dynamic_range">DYNAMIC RANGE</string>
@@ -479,8 +479,8 @@
     <string name="metric_fatigue_status_fmt">%1$s EST • %2$d min session</string>
     <string name="metric_fatigue_idle">EST • NO SIGNAL</string>
     <string name="neuro_mode_context_fmt">%1$s • BASS %2$d%% • VOL %3$d%%</string>
-    <string name="neuro_device_wired">Wired IEM / G300</string>
-    <string name="neuro_device_speaker">Speaker / G300</string>
+    <string name="neuro_device_wired">Wired</string>
+    <string name="neuro_device_speaker">Speaker</string>
     <string name="neuro_ai_applied_fmt">AI Optimize applied: %s</string>
     <string name="neuro_export_copied">Telemetry JSON copied to clipboard</string>
     <string name="neuro_session_log_title">NeuroBass Session Log</string>
@@ -586,7 +586,7 @@
     <string name="readout_bass_bpm_key_fmt">BASS %1$s  |  %2$s  |  KEY %3$s</string>
     <string name="readout_dose_fmt">DOSE %1$s (EST)  •  %2$s</string>
     <string name="mono_compat_risk">MONO-COMPATIBILITY RISK</string>
-    <string name="mono_tap">MONO TAP</string>
+    <string name="mono_tap">MONO TAP • EST</string>
     <string name="neuro_log_init">NeuroBass Lab initialized • Psychoacoustic engine online</string>
     <string name="neuro_log_peak_fmt">True Peak overshoot detected (total clips: %d)</string>
     <string name="neuro_log_excursion_fmt">Bass drive EST %.0f%% approaching 78%% warn level</string>

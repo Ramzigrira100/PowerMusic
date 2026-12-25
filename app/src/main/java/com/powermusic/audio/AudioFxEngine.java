@@ -683,10 +683,9 @@ public class AudioFxEngine {
 
     /**
      * True when a software stage OTHER than the EQ/bass/virtualizer/loudness
-     * group (the group Android hardware AudioEffects can supplement) is
-     * active. Hardware FX may only attach when this is false; the previous
-     * condition {@code eqEnabled && !isDspActive()} could never be true
-     * because isDspActive() itself included eqEnabled.
+     * group is active. Retained as a diagnostic of which software stages
+     * are engaged; it no longer gates hardware AudioEffects (see
+     * shouldUseHardwareFx()).
      */
     public synchronized boolean isNonEqSoftwareDspActive() {
         return ultraHd4kEnabled
@@ -730,10 +729,24 @@ public class AudioFxEngine {
                 || lpfHz < 21500;
     }
 
-    /** Hardware AudioEffects decision: EQ group requested, not bypassed,
-     *  and no other software stage that would make them redundant/double. */
+    /**
+     * Hardware AudioEffects decision: never attach them.
+     *
+     * The software NeonDspAudioProcessor is always in the PCM path while
+     * DSP is engaged (isDspActive() is true whenever not in master
+     * bypass, which also blocks audio offload), and syncDspProcessorParams()
+     * always feeds it the EQ bands, bass, virtualizer and loudness values
+     * the knobs show. Attaching the Android Equalizer/BassBoost/
+     * Virtualizer/LoudnessEnhancer on top therefore applied the same
+     * controls a second time, so the audible boost exceeded the knob
+     * value (the old gate only excluded non-EQ software stages, never
+     * the EQ group itself). Master bypass already required them off, and
+     * with EQ disabled they were off too, so there is no state in which
+     * hardware FX would be the only applier. Keeping them released makes
+     * the displayed knob values the actual applied values.
+     */
     public synchronized boolean shouldUseHardwareFx() {
-        return eqEnabled && !masterBypass && !isNonEqSoftwareDspActive();
+        return false;
     }
 
     public void setTargetVisualFps(int fps) {
@@ -1240,7 +1253,8 @@ public class AudioFxEngine {
 
         releaseHardwareFx();
         currentSessionId = audioSessionId;
-        // Hardware AudioEffects are created lazily ONLY when software DSP is inactive;
+        // Hardware AudioEffects are never created (they would double-apply
+        // the software DSP's EQ group; see shouldUseHardwareFx());
         // Visualizer stays unallocated while ExoPlayer's sample-accurate PCM tap is active.
         applyEffectsToHardware();
     }
@@ -1723,26 +1737,21 @@ public class AudioFxEngine {
     public float getLiveAntiMaskingGrDb() { return dspAudioProcessor.getLiveAntiMaskingGrDb(); }
     public float getLiveAutoBalanceDb() { return dspAudioProcessor.getLiveAutoBalanceDb(); }
     public float getLatestNyquistRatio() { return latestNyquistRatio; }
+    /** Post-DSP HF cutoff EST (Hz, 0=unknown); NOT a source-purity measure. */
     public int getLatestEstimatedCutoffHz() { return latestEstimatedCutoffHz; }
     public String getLatestLosslessVerdict() { return latestLosslessVerdict; }
     public String evaluateTrackLosslessVerdict(com.powermusic.model.Track track) {
-        // No fresh HF probe (silence / not enough samples): unknown, never
-        // a verdict carried over from a previous track or invented ratios.
-        if (AudioSpectrumTapProcessor.VERDICT_ANALYZING.equals(latestLosslessVerdict)
-                || audioTapProcessor.getHfProbeSampleCount() < 4) {
-            return AudioSpectrumTapProcessor.VERDICT_ANALYZING;
-        }
-        if (track == null) return latestLosslessVerdict;
-        // Re-evaluate the tap's MEASURED hf16/hf19 ratios against the
-        // track's real container: an MP3/AAC/OGG can never be classified
-        // PURE LOSSLESS, and only a known lossless container can.
+        // Container verdict from the track's real source format/rate
+        // only. The HF probe is post-DSP ([NeonDsp, Tap]) and the tap
+        // bitDepth is decoded-PCM depth, so neither may upgrade or
+        // downgrade a source-purity claim; silence does not make a
+        // FLAC stop being a lossless container either.
+        if (track == null) return AudioSpectrumTapProcessor.VERDICT_ANALYZING;
         String format = track.getFormat() + " " + track.getMimeType();
         return AudioSpectrumTapProcessor.analyzeLosslessVerdict(
-                getLatestSampleRateHz(), getLatestBitDepth(), format,
-                track.getBitrateKbps(),
-                audioTapProcessor.getSmoothHf16Ratio(),
-                audioTapProcessor.getSmoothHf19Ratio());
+                track.getSampleRateHz(), format);
     }
+
     public synchronized boolean hasRefProfile() { return hasRefProfile; }
     public synchronized boolean isRefMatchEnabled() { return refMatchEnabled; }
 
@@ -2772,12 +2781,13 @@ public class AudioFxEngine {
 
     private void applyEffectsToHardware() {
         syncDspProcessorParams();
-        // Software NeonDspAudioProcessor runs sample-accurate 64-bit Biquad + Lookahead Limiter inside ExoPlayer.
-        // Android vendor Equalizer/BassBoost/Virtualizer/LoudnessEnhancer handles attach ONLY
-        // when the EQ group is requested and no non-EQ software stage is active
-        // (shouldUseHardwareFx); otherwise they are released so AudioFlinger never
-        // attaches redundant effects to Bluetooth/AudioTrack sessions. The old
-        // condition eqEnabled && !isDspActive() was logically impossible.
+        // Software NeonDspAudioProcessor runs sample-accurate 64-bit Biquad + Lookahead Limiter inside ExoPlayer
+        // and already applies the EQ/bass/virtualizer/loudness knob values.
+        // Android vendor Equalizer/BassBoost/Virtualizer/LoudnessEnhancer handles are
+        // therefore never attached (shouldUseHardwareFx() is always false):
+        // attaching them would double-apply the same controls above the knob
+        // values. They are released here so AudioFlinger never carries
+        // redundant effects on Bluetooth/AudioTrack sessions.
         boolean hwFxActive = shouldUseHardwareFx();
         if (!hwFxActive) {
             releaseHardwareFxHandlesOnly();
@@ -2919,6 +2929,11 @@ public class AudioFxEngine {
         if (analyzer != null) {
             analyzer.release(); // worker + Bluetooth proxy; restartable via ensureStarted()
         }
+        // Same restartable pattern: both workers lazily recreate on
+        // next use, so shutting them down here only stops idle
+        // threads; it cannot break a later playback/UI session.
+        audioTapProcessor.shutdownAnalysisExecutor();
+        dspAudioProcessor.shutdownCoeffRebuildWorker();
         // UI listeners and the device monitor belong to MainActivity, not to the
         // playback service: keep them (and the render loop) if the UI is still alive.
         if (visualizerListener == null && spectrumFrameListener == null

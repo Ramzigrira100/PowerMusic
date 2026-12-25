@@ -141,12 +141,13 @@ public class PurificationSuiteView extends View {
     private boolean speakerOutputMode = true;
 
     // Live audio telemetry
-    private int bitDepth = 24;
+    private int bitDepth = 0; // decoded-PCM depth, 0 = unknown; never assumed 24
     private float liveCompReductionDb = 0f;
     private float liveLimitingDb = 0f;
     private boolean limiterEngaged = false;
     private int liveBassPowerPercent = 0;
     private boolean realClip = false;
+    private boolean metricsEstimated = false; // Visualizer FFT fallback: bass %/dB EST
     private float liveBassPowerDb = -48.0f;
     private boolean isPlaying = false;
     // Compressor bay backlight lamp (6.2.18), same filament as the VU meters.
@@ -159,7 +160,7 @@ public class PurificationSuiteView extends View {
 
     private final String[] cachedFaderDbStr = {"0dB", "0dB", "0dB", "0dB", "0dB"};
     private final int[] cachedFaderDbTenths = {0, 0, 0, 0, 0};
-    private String cachedFooterStr = "CLEAN PROCESSING ACTIVE • 4K HD • BASS PWR: -- • 24bit";
+    private String cachedFooterStr = "CLEAN PROCESSING • BASS SCALE: -- • PCM --bit";
     private int cachedFooterKey = Integer.MIN_VALUE;
     private String cachedCompStr = "RATIO 3:1 • THR -12dB";
     private int cachedCompKey = Integer.MIN_VALUE;
@@ -369,6 +370,15 @@ public class PurificationSuiteView extends View {
         this.antiCrackleOn = antiCrackleOn;
         this.speakerOutputMode = speakerOutputMode;
         invalidate();
+    }
+
+    /** True while bass %/dB come from the Visualizer FFT EST fallback. */
+    public void setMetricsEstimated(boolean estimated) {
+        if (this.metricsEstimated != estimated) {
+            this.metricsEstimated = estimated;
+            cachedFooterKey = Integer.MIN_VALUE;
+            if (isVisibleInViewport()) invalidate();
+        }
     }
 
     /** Real clip only (frame.clipDetected); limiter engagement is not clipping. */
@@ -593,23 +603,29 @@ public class PurificationSuiteView extends View {
             headerTextPaint.setColor(ultraHd4kOn ? 0xFFFACC15 : 0xFF94A3B8);
         }
         int footerKey = (modeCode << 24)
+                ^ ((metricsEstimated ? 1 : 0) << 23)
                 ^ ((liveBassPowerPercent & 0xFF) << 16)
                 ^ ((bitDepth & 0xFF) << 8)
                 ^ (paramTenths & 0xFF);
         if (cachedFooterKey != footerKey) {
             cachedFooterKey = footerKey;
             String bassPwrStr = liveBassPowerPercent > 0
-                    ? String.format(Locale.US, "BASS SCALE: %d%%", liveBassPowerPercent)
+                    ? String.format(Locale.US,
+                            metricsEstimated ? "BASS SCALE EST: %d%%" : "BASS SCALE: %d%%",
+                            liveBassPowerPercent)
                     : "BASS SCALE: --";
+            // bitDepth is the decoded PCM encoding depth, not the
+            // source file's stored depth: label it PCM, "--" if unknown.
+            String pcmBitStr = bitDepth > 0 ? bitDepth + "bit" : "--bit";
             if (modeCode == 1) {
-                cachedFooterStr = String.format(Locale.US, "ANTI-CRACKLE PROTECT (-%.1fdB) • %s • %dbit",
-                        paramTenths / 10f, bassPwrStr, bitDepth);
+                cachedFooterStr = String.format(Locale.US, "ANTI-CRACKLE PROTECT GR Σ (-%.1fdB) • %s • PCM %s",
+                        paramTenths / 10f, bassPwrStr, pcmBitStr);
             } else if (modeCode == 2) {
-                cachedFooterStr = String.format(Locale.US, "LIMITER ACTIVE • %s • %dbit", bassPwrStr, bitDepth);
+                cachedFooterStr = String.format(Locale.US, "LIMITER ACTIVE • %s • PCM %s", bassPwrStr, pcmBitStr);
             } else {
                 String hdTag = ultraHd4kOn ? "4K HD" : "STD";
-                cachedFooterStr = String.format(Locale.US, "CLEAN PROCESSING ACTIVE • %s • %s • %dbit",
-                        hdTag, bassPwrStr, bitDepth);
+                cachedFooterStr = String.format(Locale.US, "CLEAN PROCESSING ACTIVE • %s • %s • PCM %s",
+                        hdTag, bassPwrStr, pcmBitStr);
             }
         }
         canvas.drawText(cachedFooterStr, w * 0.5f, footerRect.centerY() + 2.8f * density, headerTextPaint);

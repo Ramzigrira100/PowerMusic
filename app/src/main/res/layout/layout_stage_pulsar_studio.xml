@@ -417,7 +417,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="GAIN RED"
+                    android:text="GR Σ PROT"
                     android:textColor="#AAE2C06B"
                     android:textSize="8.5sp"
                     android:textStyle="bold" />
@@ -426,7 +426,7 @@
                     android:id="@+id/pulsar_readout_gr"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0.0 dB"
+                    android:text="--.- dB"
                     android:textColor="#FFF8FAFC"
                     android:textSize="11sp"
                     android:textStyle="bold" />

@@ -215,145 +215,26 @@ public class RotaryKnobView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
+        float labelReserve = (showPercentText ? 21f : 12f) * density;
+        float usableH = Math.max(12f, h - labelReserve);
         float cx = w * 0.5f;
-        float cy = showPercentText ? h * 0.38f : h * 0.43f;
-        float radius = Math.min(w * 0.28f, h * 0.27f);
+        float cy = usableH * 0.50f;
+        float outerR = Math.min(w * 0.48f, usableH * 0.50f);
+        float val01 = percent / 100f;
+        int leds = MetalKnobRenderer.recommendedLedCount(outerR, density);
 
-        if (neonWaveStyle) {
-            int activeColor = dynamicGlowByValue ? resolveDynamicColor(percent) : neonAccentColor;
-            int rgb = activeColor & 0x00FFFFFF;
-            float arcRadius = radius + 4.4f * density;
-            arcRect.set(cx - arcRadius, cy - arcRadius, cx + arcRadius, cy + arcRadius);
+        MetalKnobRenderer.drawKnob(canvas, cx, cy, outerR, val01, leds, lampActive, isDragging, 0f);
 
-            // Outer dynamic neon halo glow (intensifies smoothly while rotating)
-            haloPaint.setStrokeWidth((isDragging ? 7.0f : 5.2f) * density);
-            haloPaint.setColor((isDragging ? 0x55000000 : 0x33000000) | rgb);
-            canvas.drawCircle(cx, cy, arcRadius, haloPaint);
-
-            haloPaint.setStrokeWidth((isDragging ? 3.2f : 2.2f) * density);
-            haloPaint.setColor((isDragging ? 0xAA000000 : 0x66000000) | rgb);
-            canvas.drawCircle(cx, cy, radius + 1.8f * density, haloPaint);
-
-            // LED lantern dots lit up to the real value (reference style)
-            StudioLights.drawLedDotRing(canvas, dotPaint, cx, cy, arcRadius,
-                    Math.max(1.2f, 1.45f * density), percent / 100f,
-                    activeColor, activeColor, lampActive, isDragging);
-
-            shadowPaint.setColor(0x99000000);
-            canvas.drawCircle(cx, cy + 1.8f * density, radius + 1.2f * density, shadowPaint);
-
-            facePaint.setShader(neonFaceShader);
-            canvas.drawCircle(cx, cy, radius, facePaint);
-
-            rimPaint.setStrokeWidth(1.3f * density);
-            rimPaint.setColor((0xCC000000) | rgb);
-            canvas.drawCircle(cx, cy, radius, rimPaint);
-
-            indicatorPaint.setStrokeWidth(2.3f * density);
-            indicatorPaint.setColor(0xFFFFFFFF);
-            float angleDeg = -135f + (percent / 100f) * 270f;
-            double rad = Math.toRadians(angleDeg - 90f);
-            canvas.drawLine(
-                    cx + (float) Math.cos(rad) * (radius * 0.22f),
-                    cy + (float) Math.sin(rad) * (radius * 0.22f),
-                    cx + (float) Math.cos(rad) * (radius * 0.84f),
-                    cy + (float) Math.sin(rad) * (radius * 0.84f),
-                    indicatorPaint);
-
-            dotPaint.setColor(activeColor);
-            canvas.drawCircle(
-                    cx + (float) Math.cos(rad) * (radius * 0.84f),
-                    cy + (float) Math.sin(rad) * (radius * 0.84f),
-                    1.6f * density,
-                    dotPaint);
-
-            StudioLights.drawPilotLamp(canvas, dotPaint, cx, cy,
-                    2.2f * density, percent > 90 ? 0xFFFF3B30 : activeColor, lampActive);
-
-            labelPaint.setTextSize(7.6f * density);
-            labelPaint.setColor(0xFFD5DCE6);
-            canvas.drawText(knobLabel, cx, h - (showPercentText ? 11.5f : 4f) * density, labelPaint);
-            if (showPercentText) {
-                valuePaint.setTextSize(8.8f * density);
-                valuePaint.setFakeBoldText(true);
-                valuePaint.setColor(activeColor);
-                canvas.drawText(valueText(), cx, h - 1.8f * density, valuePaint);
-            }
-            return;
-        }
-
-        if (steelHardwareStyle) {
-            // Amber LED lantern dots lit up to the real value
-            StudioLights.drawLedDotRing(canvas, dotPaint, cx, cy,
-                    radius + 4.6f * density, Math.max(1.2f, 1.45f * density),
-                    percent / 100f, 0xFFFDE68A, 0xFFFFB347, lampActive, isDragging);
-
-            shadowPaint.setColor(0xBB07080B);
-            canvas.drawCircle(cx, cy + 1.5f * density, radius + 2.0f * density, shadowPaint);
-            facePaint.setShader(steelFaceShader);
-            canvas.drawCircle(cx, cy, radius, facePaint);
-            rimPaint.setStrokeWidth(1.4f * density);
-            rimPaint.setColor(0xFFCBD5E1);
-            canvas.drawCircle(cx, cy, radius, rimPaint);
-
-            indicatorPaint.setStrokeWidth(2.2f * density);
-            indicatorPaint.setColor(0xFF0F172A);
-            float angleDeg = -135f + (percent / 100f) * 270f;
-            double rad = Math.toRadians(angleDeg - 90f);
-            canvas.drawLine(
-                    cx + (float) Math.cos(rad) * (radius * 0.22f),
-                    cy + (float) Math.sin(rad) * (radius * 0.22f),
-                    cx + (float) Math.cos(rad) * (radius * 0.85f),
-                    cy + (float) Math.sin(rad) * (radius * 0.85f),
-                    indicatorPaint);
-
-            StudioLights.drawPilotLamp(canvas, dotPaint, cx, cy,
-                    2.2f * density, percent > 90 ? 0xFFFF3B30 : 0xFFF59E0B, lampActive);
-
-            labelPaint.setTextSize(8.2f * density);
-            labelPaint.setColor(0xFFE2E8F0);
-            canvas.drawText(knobLabel, cx, h - (showPercentText ? 13f : 4f) * density, labelPaint);
-            if (showPercentText) {
-                valuePaint.setColor(0xFFF59E0B);
-                canvas.drawText(valueText(), cx, h - 3f * density, valuePaint);
-            }
-            return;
-        }
-
-        // Warm LED lantern dots lit up to the real value
-        StudioLights.drawLedDotRing(canvas, dotPaint, cx, cy,
-                radius + 6.5f * density, Math.max(1.2f, 1.5f * density),
-                percent / 100f, 0xFFFFB347, 0xFFC25216, lampActive, isDragging);
-
-        // Metallic knob body
-        shadowPaint.setColor(0x30583214);
-        canvas.drawCircle(cx + 1.5f * density, cy + 3f * density, radius + 1f * density, shadowPaint);
-        facePaint.setShader(warmFaceShader);
-        canvas.drawCircle(cx, cy, radius, facePaint);
-        rimPaint.setStrokeWidth(2.2f * density);
-        rimPaint.setColor(0xFFB58C59);
-        canvas.drawCircle(cx, cy, radius, rimPaint);
-
-        // Indicator line
-        indicatorPaint.setStrokeWidth(2.8f * density);
-        indicatorPaint.setColor(0xFF3E2312);
-        float angleDeg = -135f + (percent / 100f) * 270f;
-        double rad = Math.toRadians(angleDeg - 90f);
-        float x1 = cx + (float) Math.cos(rad) * (radius * 0.25f);
-        float y1 = cy + (float) Math.sin(rad) * (radius * 0.25f);
-        float x2 = cx + (float) Math.cos(rad) * (radius * 0.82f);
-        float y2 = cy + (float) Math.sin(rad) * (radius * 0.82f);
-        canvas.drawLine(x1, y1, x2, y2, indicatorPaint);
-
-        StudioLights.drawPilotLamp(canvas, dotPaint, cx, cy,
-                2.2f * density, percent > 90 ? 0xFFFF3B30 : 0xFFC25216, lampActive);
-
-        labelPaint.setTextSize(10f * density);
-        labelPaint.setColor(0xFF4B2E18);
-        canvas.drawText(knobLabel, cx, h - 14f * density, labelPaint);
+        int levelCol = lampActive ? MetalKnobRenderer.levelColor(val01) : 0xFF7B8391;
+        boolean darkSkin = neonWaveStyle || steelHardwareStyle;
+        labelPaint.setTextSize((darkSkin ? 7.8f : 9.2f) * density);
+        labelPaint.setColor(darkSkin ? 0xFFC9CED6 : 0xFF4B2E18);
+        canvas.drawText(knobLabel, cx, h - (showPercentText ? 11.2f : 3.2f) * density, labelPaint);
         if (showPercentText) {
-            valuePaint.setColor(0xFF8C5327);
-            canvas.drawText(valueText(), cx, h - 3f * density, valuePaint);
+            valuePaint.setTextSize((darkSkin ? 8.8f : 9.4f) * density);
+            valuePaint.setFakeBoldText(true);
+            valuePaint.setColor(darkSkin ? levelCol : (lampActive ? levelCol : 0xFF8C5327));
+            canvas.drawText(valueText(), cx, h - 1.8f * density, valuePaint);
         }
     }
 

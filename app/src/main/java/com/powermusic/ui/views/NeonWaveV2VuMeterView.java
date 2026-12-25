@@ -84,6 +84,8 @@ public class NeonWaveV2VuMeterView extends View {
     private int cachedH = -1;
     private int lastFormattedTenths = Integer.MIN_VALUE;
     private boolean lastFormattedActive = false;
+    private boolean metricsEstimated = false; // Visualizer FFT fallback EST
+    private boolean lastFormattedEstimated = false;
     private String cachedDbStr = "-∞ VU";
 
     public NeonWaveV2VuMeterView(Context context) {
@@ -227,6 +229,14 @@ public class NeonWaveV2VuMeterView extends View {
      * Lamps: WARN VU > -2, PEAK VU > +1.5, CLIP = real clip input only
      * (never inferred from VU level), OK otherwise while signal is active.
      */
+    /** True while this VU value comes from the Visualizer FFT EST fallback. */
+    public void setMetricsEstimated(boolean estimated) {
+        if (this.metricsEstimated != estimated) {
+            this.metricsEstimated = estimated;
+            if (isShown()) invalidate();
+        }
+    }
+
     public void updateVuMetrics(float db, boolean realHardwareClip, boolean signalActive) {
         long now = SystemClock.uptimeMillis();
         boolean isLive = playing && signalActive;
@@ -391,13 +401,16 @@ public class NeonWaveV2VuMeterView extends View {
 
         // Inner dial numeric dB readout (cached per 0.1 dB to avoid per-frame GC allocations)
         int tenths = activeSignal ? Math.round(liveDb * 10f) : Integer.MIN_VALUE;
-        if (activeSignal != lastFormattedActive || tenths != lastFormattedTenths) {
+        if (activeSignal != lastFormattedActive || tenths != lastFormattedTenths
+                || metricsEstimated != lastFormattedEstimated) {
             lastFormattedActive = activeSignal;
             lastFormattedTenths = tenths;
+            lastFormattedEstimated = metricsEstimated;
             if (!activeSignal) {
                 cachedDbStr = "-∞ VU";
             } else {
-                String formatted = String.format(Locale.US, "%+.1f VU", tenths / 10.0f);
+                String formatted = String.format(Locale.US,
+                        metricsEstimated ? "%+.1f VU EST" : "%+.1f VU", tenths / 10.0f);
                 cachedDbStr = formatted.startsWith("+-") ? "-" + formatted.substring(2) : formatted;
             }
         }

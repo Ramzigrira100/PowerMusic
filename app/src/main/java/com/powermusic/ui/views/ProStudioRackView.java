@@ -2149,7 +2149,7 @@ public class ProStudioRackView extends View {
                 cachedPitchKnobStr, pitchNorm,
                 accentMid, activeTarget == TARGET_KNOB_PITCH);
 
-        drawStudioPill(canvas, hitSwVinylBrake, "VINYL BRAKE",
+        drawStudioPill(canvas, hitSwVinylBrake, "VOLUME FADE",
                 StudioLedButtonHelper.STUDIO_RED, vinylBrakeEnabled, true, StudioLedButtonHelper.STUDIO_RED, TARGET_SW_VINYL_BRAKE);
 
         boolean aSet = abLoopStartMs >= 0L;

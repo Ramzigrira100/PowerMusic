@@ -234,7 +234,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:fontFamily="monospace"
-                        android:text="LIM GR"
+                        android:text="GR Σ PROT"
                         android:textColor="#6F7682"
                         android:textSize="8.5sp" />
 

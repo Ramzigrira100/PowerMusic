@@ -376,68 +376,20 @@ public class MagentaBigKnobView extends View {
             labelPaint.setColor(0xFFFF66F4);
         }
 
-        // Lower giant circular brushed-metal dial with magenta halo
+        // Lower giant photorealistic 3D brushed-aluminum dial with 31 circular LEDs
+        // and level-colored central Fresnel jewel lamp (pulsing subtly with real bassEnergy).
         float cx = capsuleRect.centerX();
-        float knobR = Math.min(capsuleRect.width() * 0.42f, capsuleRect.height() * 0.29f);
-        float cy = capsuleRect.bottom - knobR - 10f * density;
+        float knobR = Math.min(capsuleRect.width() * 0.48f, capsuleRect.height() * 0.31f);
+        float cy = capsuleRect.bottom - knobR - 6f * density;
+        float val01 = percentFloat / 100f;
+        int stateCol = MetalKnobRenderer.levelColor(val01);
 
-        // Halo glow: magenta identity blended toward the real level colour
-        // (green/yellow/red by volume), intensity from real bass energy.
-        float haloBoost = playing ? (0.4f + 0.6f * bassEnergy) : 0.25f;
-        int stateCol = levelColor(percentFloat / 100f);
-        ringGlowPaint.setColor(blend(0xFFE62EE6, stateCol, playing ? 0.65f : 0.35f));
-        ringGlowPaint.setStrokeWidth((7.5f + haloBoost * 3f) * density);
-        ringGlowPaint.setAlpha(Math.round(70 + haloBoost * 110));
-        canvas.drawCircle(cx, cy, knobR + 2.5f * density, ringGlowPaint);
-        ringGlowPaint.setAlpha(255);
-
-        // LED ring: 45 light segments around the dial, each coloured by
-        // its own level position (green -> yellow -> red) and lit only up
-        // to the real volume; dimmed when not playing.
-        arcRect.set(cx - knobR, cy - knobR, cx + knobR, cy + knobR);
-        float sweep = (percentFloat / 100f) * 270f;
-        int ledSegments = 45;
-        float segStep = 270f / ledSegments;
-        ringTrackPaint.setStrokeWidth(4.8f * density);
-        ringActivePaint.setStrokeWidth(4.8f * density);
-        for (int i = 0; i < ledSegments; i++) {
-            float segStart = 135f + i * segStep;
-            float segFrac = (i + 0.5f) / ledSegments;
-            int col = levelColor(segFrac);
-            float coverage = Math.max(0f, Math.min(1f,
-                    (sweep - i * segStep) / segStep));
-            if (coverage > 0f) {
-                int alpha = Math.round((playing ? 255 : 165) * (0.35f + 0.65f * coverage));
-                ringActivePaint.setColor(withAlpha(col, alpha));
-                canvas.drawArc(arcRect, segStart + 0.8f, segStep - 1.6f, false, ringActivePaint);
-            } else {
-                ringTrackPaint.setColor(withAlpha(col, 42));
-                canvas.drawArc(arcRect, segStart + 0.8f, segStep - 1.6f, false, ringTrackPaint);
-            }
-        }
-        ringActivePaint.setColor(stateCol);
-
-        // Brushed circular metal cap
-        float capInnerR = knobR - 6f * density;
-        knobBodyPaint.setShader(brushedDialShader);
-        canvas.drawCircle(cx, cy, capInnerR, knobBodyPaint);
-        knobBodyPaint.setShader(null);
-
-        bezelPaint.setColor(0xAA0A0A0D);
-        bezelPaint.setStrokeWidth(1.5f * density);
-        canvas.drawCircle(cx, cy, capInnerR, bezelPaint);
-
-        // Indicator line in the current level colour (green/yellow/red)
-        double rad = Math.toRadians(135f + sweep);
-        ringActivePaint.setStrokeWidth(2.6f * density);
-        canvas.drawLine(
-                cx + (float) Math.cos(rad) * (capInnerR * 0.42f),
-                cy + (float) Math.sin(rad) * (capInnerR * 0.42f),
-                cx + (float) Math.cos(rad) * (capInnerR * 0.88f),
-                cy + (float) Math.sin(rad) * (capInnerR * 0.88f),
-                ringActivePaint);
+        MetalKnobRenderer.drawKnob(
+                canvas, cx, cy, knobR, val01, 31,
+                true, isDragging(), playing ? bassEnergy : 0f);
 
         labelPaint.setTextSize(8.8f * density);
+        labelPaint.setColor(stateCol);
         canvas.drawText("BIG KNOB", w * 0.5f, h - 3.5f * density, labelPaint);
     }
 

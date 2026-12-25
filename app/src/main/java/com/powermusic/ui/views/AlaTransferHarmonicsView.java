@@ -17,7 +17,9 @@ import androidx.annotation.Nullable;
  * ALA-101 bottom-right Transfer | GR | Harmonics panel with 3D extruded bars,
  * recessed meter housing, and glowing soft-clip curve.
  *
- * Honesty: the GR bar is measured gain reduction. The Transfer curve and the
+ * Honesty: the GR Σ bar is the summed protection gain reduction
+ * (compressor + sub/broadband protection stages), not the output
+ * level drop and not limiter-only GR. The Transfer curve and the
  * H2..H5 Harmonics bars are an EST model derived from tube drive / limiter
  * ceiling / tube glow / multiband GR — they are NOT a measured transfer
  * function or measured harmonic spectrum, and are labelled "EST" on screen.
@@ -128,7 +130,7 @@ public class AlaTransferHarmonicsView extends View {
 
         // Headers (EST = modelled, not measured)
         canvas.drawText("Transfer EST", pad + transW * 0.5f, 10f * density, textPaint);
-        canvas.drawText("GR", pad * 2f + transW + grW * 0.5f, 10f * density, textPaint);
+        canvas.drawText("GRΣ", pad * 2f + transW + grW * 0.5f, 10f * density, textPaint);
         canvas.drawText("Harmonics EST", harmX + harmW * 0.5f, 10f * density, textPaint);
         if (!hasTelemetry) {
             canvas.drawText("--", pad + transW * 0.5f, top + plotH * 0.55f, textPaint);

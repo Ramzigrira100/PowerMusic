@@ -100,6 +100,7 @@ data class ProAnalysisUiState(
     val outputBitDepth: Int? = null,           // null = unknown; Android exposes no output bit depth here, never assumed from input
     val isResampling: Boolean? = null,
     val outputRouteLabel: String = "--", // unknown until measured
+    val bluetoothDeviceName: String? = null,   // Actual connected device name if exposed+permitted, else null (UI shows generic "Bluetooth")
     val bluetoothCodec: String? = null,        // LDAC / aptX / AAC / SBC / LC3
     val bluetoothBitrateKbps: Int? = null,     // Real bitrate if exposed by Android, else null -> "--"
     val bluetoothSampleRateHz: Int? = null,    // Negotiated codec sample rate if exposed, else null
@@ -137,10 +138,10 @@ data class ProAnalysisUiState(
     val bassExcursionPercentEst: Float? = null, // Relative drive % EST only; no mm (no Thiele-Small/sensor)
     val earFatiguePercentEst: Float? = null,
     val sessionMinutes: Int = 0,
-    val binauralLeftDeg: Int? = null,          // EST model angle; null until measured
+    val binauralLeftDeg: Int? = null,          // EST model angle (not a measured azimuth); null until signal
     val binauralLeftKhz: Float? = null,
     val binauralRightDeg: Int? = null,
     val binauralRightKhz: Float? = null,
-    val spatialRms: Float? = null,
-    val spatialWidthDeg: Int? = null
+    val spatialRms: Float? = null,             // EST side/(mid+side) ratio model, not an RMS level
+    val spatialWidthDeg: Int? = null           // EST model width in degrees, not a measured angle
 )

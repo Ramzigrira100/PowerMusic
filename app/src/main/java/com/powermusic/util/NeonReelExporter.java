@@ -386,7 +386,7 @@ public final class NeonReelExporter {
                 new RectF(90f, height * 0.825f, 90f + (width - 180f) * t, height * 0.831f),
                 4f, 4f, trackLinePaint);
 
-        // 8. Lossless Authenticity + Preset badge
+        // 8. Source-container verdict + Preset badge (no purity claim)
         Paint badgeBg = new Paint(Paint.ANTI_ALIAS_FLAG);
         badgeBg.setColor(NeonPalette.withAlpha(palette.primaryNeon, 0x3D));
         RectF badgeRect = new RectF(88f, height * 0.855f, width - 88f, height * 0.905f);

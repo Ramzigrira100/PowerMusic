@@ -538,7 +538,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:fontFamily="monospace"
-            android:text="NEONWAVE • LIVE SESSION • 44.1kHz / 24bit"
+            android:text="NEONWAVE • LIVE SESSION • PCM --"
             android:textColor="#FF93A8C8"
             android:textSize="9.5sp"
             android:textStyle="bold" />

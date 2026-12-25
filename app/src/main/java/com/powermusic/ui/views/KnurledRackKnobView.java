@@ -201,59 +201,22 @@ public class KnurledRackKnobView extends View {
         if (w <= 0 || h <= 0) return;
 
         float cx = w * 0.5f;
-        float bottomReserve = valueOverride != null ? 21f * density : 14f * density;
-        float usableH = h - bottomReserve;
+        float bottomReserve = valueOverride != null ? 21f * density : 13.5f * density;
+        float usableH = Math.max(12f, h - bottomReserve);
         float cy = usableH * 0.50f;
-        float r = Math.min(w * 0.33f, usableH * 0.36f);
+        float outerR = Math.min(w * 0.48f, usableH * 0.50f);
+        float val01 = percent / 100f;
+        int leds = largeStyle ? 25 : MetalKnobRenderer.recommendedLedCount(outerR, density);
 
-        // Amber LED lantern dots lit up to the real value, red at the top
-        StudioLights.drawLedDotRing(canvas, tickPaint, cx, cy,
-                r + (largeStyle ? 5.4f : 4.6f) * density,
-                Math.max(1.2f, (largeStyle ? 1.6f : 1.4f) * density),
-                percent / 100f, 0xFFFFB347, 0xFFFF7A1F,
-                lampActive, isDragging());
+        MetalKnobRenderer.drawKnob(canvas, cx, cy, outerR, val01, leds, lampActive, isDragging(), 0f);
 
-        // Drop shadow + black knurled skirt
-        canvas.drawCircle(cx, cy + 2.5f * density, r + 1.5f * density, shadowPaint);
-        canvas.drawCircle(cx, cy, r + 1.2f * density, skirtPaint);
-
-        // Machined knurl grooves around small/medium knobs
-        int grooves = largeStyle ? 28 : 16;
-        tickPaint.setStrokeWidth(1.0f * density);
-        tickPaint.setColor(0x55FFFFFF);
-        for (int i = 0; i < grooves; i++) {
-            double rad = Math.toRadians((i * 360f) / grooves);
-            canvas.drawLine(
-                    cx + (float) Math.cos(rad) * (r * 0.86f),
-                    cy + (float) Math.sin(rad) * (r * 0.86f),
-                    cx + (float) Math.cos(rad) * (r * 1.01f),
-                    cy + (float) Math.sin(rad) * (r * 1.01f),
-                    tickPaint);
-        }
-
-        // Brushed dark aluminum center face
-        capPaint.setShader(capShader);
-        canvas.drawCircle(cx, cy, r * 0.88f, capPaint);
-        capPaint.setShader(null);
-        canvas.drawCircle(cx, cy, r * 0.88f, rimPaint);
-
-        // High-contrast crisp white indicator stripe
-        double pRad = Math.toRadians(135f + (percent / 100f) * 270f);
-        pointerPaint.setStrokeWidth((largeStyle ? 3.2f : 2.2f) * density);
-        canvas.drawLine(
-                cx + (float) Math.cos(pRad) * (r * 0.18f),
-                cy + (float) Math.sin(pRad) * (r * 0.18f),
-                cx + (float) Math.cos(pRad) * (r * 0.84f),
-                cy + (float) Math.sin(pRad) * (r * 0.84f),
-                pointerPaint);
-
-        StudioLights.drawPilotLamp(canvas, tickPaint, cx, cy,
-                2.2f * density, percent > 90 ? 0xFFFF3B30 : 0xFFFFB347, lampActive);
-
-        labelPaint.setTextSize((largeStyle ? 9.5f : 7.6f) * density);
-        canvas.drawText(label, cx, h - (valueOverride != null ? 11f : 3.5f) * density, labelPaint);
+        labelPaint.setTextSize((largeStyle ? 9.5f : 7.8f) * density);
+        labelPaint.setColor(0xFFC9CED6);
+        canvas.drawText(label, cx, h - (valueOverride != null ? 11f : 3.2f) * density, labelPaint);
         if (valueOverride != null) {
-            canvas.drawText(valueOverride, cx, h - 2.0f * density, valuePaint);
+            valuePaint.setColor(lampActive ? MetalKnobRenderer.levelColor(val01) : 0xFF7B8391);
+            valuePaint.setFakeBoldText(true);
+            canvas.drawText(valueOverride, cx, h - 1.8f * density, valuePaint);
         }
     }
 }

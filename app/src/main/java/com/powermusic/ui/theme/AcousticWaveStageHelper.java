@@ -10,7 +10,7 @@ import androidx.media3.common.Player;
 import com.powermusic.R;
 import com.powermusic.audio.AudioFxEngine;
 import com.powermusic.model.Track;
-import com.powermusic.ui.views.AcousticWaveChamberView;
+import com.powermusic.ui.views.HeadphoneWaveView;
 import com.powermusic.ui.views.StudioLights;
 import com.powermusic.ui.views.StudioRingKnobView;
 import com.powermusic.util.TimeFormatter;
@@ -20,7 +20,7 @@ import java.util.Locale;
  * Controller helper for 12 • Binaural Acoustic Chamber (UiStyleMode.ACOUSTIC_WAVE).
  *
  * Strictly real-audio reactive:
- *  - AcousticWaveChamberView receives real FFT bars[], true L/R channel levels,
+ *  - HeadphoneWaveView receives real FFT bars[], true L/R channel levels,
  *    energy, and bassEnergy, and settles calmly when paused or silent.
  *  - Telemetry badges show real BS.1770 short-term LUFS (when PCM-measured, not
  *    estimated), sample rate, L/R levels, dominant Hz/note, live BPM/key, and
@@ -44,7 +44,7 @@ final class AcousticWaveStageHelper {
     private TextView readoutFreqBpm;
     private TextView readoutPhase;
 
-    private AcousticWaveChamberView waveChamber;
+    private HeadphoneWaveView waveChamber;
 
     private StudioRingKnobView knobBass;
     private StudioRingKnobView knobWidth;

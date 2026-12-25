@@ -40,6 +40,7 @@ public class ModernDigitalMeterView extends View {
 
     private float density = 1f;
     private boolean playing = false;
+    private boolean metricsEstimated = false; // Visualizer FFT fallback EST
     private long frameIntervalMs = 16L;
     private boolean externallyDriven60fps = false;
     private long lastTickMs = 0L;
@@ -157,6 +158,15 @@ public class ModernDigitalMeterView extends View {
     // Inputs are already ballistics-processed in AudioSpectrumTapProcessor:
     // leftLevel/rightLevel = VU scale travel, bassEnergy = bass scale travel,
     // masterDb/bassDb = VU-referenced dB (0 VU = -18 dBFS RMS). No gain applied here.
+
+    /** True while VU/Bass come from the Visualizer FFT EST fallback. */
+    public void setMetricsEstimated(boolean estimated) {
+        if (this.metricsEstimated != estimated) {
+            this.metricsEstimated = estimated;
+            cachedDbDeci = Integer.MIN_VALUE;
+            if (isShown()) invalidate();
+        }
+    }
 
     public void updateDigitalTelemetry(
             float leftLevel,
@@ -310,7 +320,7 @@ public class ModernDigitalMeterView extends View {
         float topY = pad + 11f * density;
 
         titlePaint.setColor(playing ? 0xFF38BDF8 : 0xFF64748B);
-        String titleText = "DIGITAL VU (0VU=-18dBFS)";
+        String titleText = metricsEstimated ? "DIGITAL VU EST" : "DIGITAL VU (0VU=-18dBFS)";
 
         int deci = Math.round(liveMasterDb * 10f);
         if (deci != cachedDbDeci || playing != cachedActive) {
@@ -339,7 +349,7 @@ public class ModernDigitalMeterView extends View {
         // leave the full title wider than the space before the value.
         // Drop the calibration suffix on narrow cards instead of overlapping.
         if (titleW > titleAvail) {
-            titleText = "DIGITAL VU";
+            titleText = metricsEstimated ? "VU EST" : "DIGITAL VU";
             titleW = titlePaint.measureText(titleText);
         }
         if (titleW > titleAvail && titleW > 0f) {

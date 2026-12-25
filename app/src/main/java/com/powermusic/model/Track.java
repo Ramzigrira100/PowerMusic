@@ -75,9 +75,8 @@ public class Track {
     public void setFavorite(boolean favorite) { this.favorite = favorite; }
 
     public String getQualityBadgeText() {
-        if ("FLAC".equalsIgnoreCase(format) || "WAV".equalsIgnoreCase(format) || "ALAC".equalsIgnoreCase(format)) {
-            return "Hi-Fi " + format;
-        }
+        // Format name only: a lossless container does not by itself
+        // prove hi-fi provenance (it may hold an upscaled transcode).
         return format != null && !format.isEmpty() ? format : "Audio";
     }
 

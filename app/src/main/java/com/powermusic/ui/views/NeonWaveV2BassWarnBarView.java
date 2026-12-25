@@ -61,6 +61,8 @@ public class NeonWaveV2BassWarnBarView extends View {
     private String cachedStatDev = "";
     private String cachedBassStat = "SPEAKER • BASS LEVEL";
     private boolean externallyDriven60fps = false;
+    private boolean metricsEstimated = false; // Visualizer FFT fallback EST
+    private boolean cachedStatEstimated = false;
 
     public NeonWaveV2BassWarnBarView(Context context) {
         super(context);
@@ -125,6 +127,14 @@ public class NeonWaveV2BassWarnBarView extends View {
             if (!playing) {
                 targetBassPercent = 0;
             }
+            if (isShown()) invalidate();
+        }
+    }
+
+    /** True while bass dB/% come from the Visualizer FFT EST fallback. */
+    public void setMetricsEstimated(boolean estimated) {
+        if (this.metricsEstimated != estimated) {
+            this.metricsEstimated = estimated;
             if (isShown()) invalidate();
         }
     }
@@ -325,9 +335,11 @@ public class NeonWaveV2BassWarnBarView extends View {
             // gain independent) must not label it MUTED.
             int bassDbTenths = Math.round(liveBassDb * 10f);
             if (cachedStatPct != bassDbTenths || cachedStatPlaying != playing
+                    || metricsEstimated != cachedStatEstimated
                     || !dev.equals(cachedStatDev)) {
                 cachedStatPct = bassDbTenths;
                 cachedStatPlaying = playing;
+                cachedStatEstimated = metricsEstimated;
                 cachedStatDev = dev;
                 if (!playing) {
                     cachedBassStat = dev + " • BASS LEVEL";
@@ -335,7 +347,9 @@ public class NeonWaveV2BassWarnBarView extends View {
                     cachedBassStat = dev + " • BASS --.-dB VU";
                 } else {
                     cachedBassStat = dev + " • BASS "
-                            + String.format(java.util.Locale.US, "%.1fdB VU", bassDbTenths / 10f);
+                            + String.format(java.util.Locale.US,
+                                    metricsEstimated ? "%.1fdB VU EST" : "%.1fdB VU",
+                                    bassDbTenths / 10f);
                 }
             }
             String bassStat = cachedBassStat;

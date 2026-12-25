@@ -91,14 +91,17 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
     public static final long BASS_TYPE_HOLD_MS = 750L;
 
     public static final String VERDICT_ANALYZING = "ANALYZING";
-    public static final String VERDICT_TRUE_HIRES = "TRUE HI-RES";
-    public static final String VERDICT_PURE_LOSSLESS = "PURE LOSSLESS";
-    public static final String VERDICT_CRISP_320K = "CRISP 320K";
-    public static final String VERDICT_UPSCALED_FAKE = "UPSCALED / CUTOFF";
-    /** HF energy extends high, but container is lossy/unknown: never "PURE". */
-    public static final String VERDICT_HF_EXTENDED_EST = "HF EXTENDED EST";
-    /** Known lossy container with an HF cutoff signature (EST). */
-    public static final String VERDICT_LOSSY_CUTOFF_EST = "LOSSY / CUTOFF EST";
+    /**
+     * Source-container facts only. The tap sits AFTER NeonDsp
+     * ([NeonDsp, Tap] in NeonAudioService), so its HF spectrum is
+     * post-EQ/exciter/limiter and its bitDepth is the decoded PCM
+     * encoding: neither can prove source purity, upscaling, or
+     * hi-res provenance. No "PURE LOSSLESS" / "TRUE HI-RES" /
+     * "UPSCALED" verdict is ever issued from that signal.
+     */
+    public static final String VERDICT_LOSSLESS_CONTAINER = "LOSSLESS CONTAINER";
+    public static final String VERDICT_LOSSY_CONTAINER = "LOSSY CONTAINER";
+    public static final String VERDICT_SOURCE_UNKNOWN = "SOURCE UNKNOWN";
 
     public interface UnifiedTapListener {
         void onUnifiedFormat(int sampleRateHz, int channelCount, int encoding, int bitDepth);
@@ -264,7 +267,7 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
             58f / 92f, 70f / 92f, 81f / 92f, 1.0f
     };
 
-    // Hardware 120Hz Bass LED scale points (-36 .. +3 dB -> 0..1 LED travel)
+    // Hardware 120Hz Bass LED scale points (-40.5 .. +10.5 dB VU-ref -> 0..1 LED travel)
     // Shifted +7.5 with the VU reference so Bass % / LED travel keep the same
     // physical meaning; only the printed bass dB VU value follows 0 VU = -18.
     private static final float[] BASS_SCALE_DB = {-40.5f, -28.5f, -16.5f, -4.5f, 1.5f, 4.5f, 7.5f, 10.5f};
@@ -452,12 +455,17 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
     private final AnalysisSnapshot pendingSnapshot = new AnalysisSnapshot();
     private final AtomicBoolean workerBusy = new AtomicBoolean(false);
     private volatile long resetGeneration = 0L;
-    private final ExecutorService analysisExecutor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "NeonSpectrumWorker");
-        t.setDaemon(true);
-        t.setPriority(Thread.NORM_PRIORITY - 1);
-        return t;
-    });
+    /**
+     * Analysis worker. This processor lives in the AudioFxEngine
+     * singleton (process lifetime, reused across service restarts), so
+     * the executor is shut down from AudioFxEngine.shutdown() and
+     * lazily recreated by {@link #ensureAnalysisExecutor()} on the next
+     * captured frame: closing it can never break reuse, and an idle
+     * process does not keep the thread forever. Steady state is one
+     * volatile read on the audio thread; creation happens once.
+     */
+    private volatile ExecutorService analysisExecutor;
+    private final Object analysisExecutorLock = new Object();
     private final Runnable analysisTask = this::processSnapshotOnWorker;
 
     public AudioSpectrumTapProcessor() {
@@ -505,6 +513,40 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         updateKWeightingCoefficients(44100);
         updateBassTypeCoefficients(44100);
         updateFrequencyMapping(44100);
+    }
+
+    private ExecutorService ensureAnalysisExecutor() {
+        ExecutorService executor = analysisExecutor;
+        if (executor != null && !executor.isShutdown()) return executor;
+        synchronized (analysisExecutorLock) {
+            executor = analysisExecutor;
+            if (executor == null || executor.isShutdown()) {
+                executor = Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "NeonSpectrumWorker");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.NORM_PRIORITY - 1);
+                    return t;
+                });
+                analysisExecutor = executor;
+            }
+            return executor;
+        }
+    }
+
+    /**
+     * Graceful stop: an already-queued analysis still runs once (it
+     * early-returns when capture is disabled and always clears
+     * workerBusy in its finally), then the thread exits. Safe to call
+     * repeatedly and while playing; the next captured frame recreates
+     * the worker, and workerBusy still serializes snapshot access if
+     * the old and new workers briefly overlap.
+     */
+    public void shutdownAnalysisExecutor() {
+        synchronized (analysisExecutorLock) {
+            ExecutorService executor = analysisExecutor;
+            analysisExecutor = null;
+            if (executor != null) executor.shutdown();
+        }
     }
 
     public AudioProcessor getAudioProcessor() {
@@ -1022,8 +1064,10 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         }
 
         try {
-            analysisExecutor.execute(analysisTask);
+            ensureAnalysisExecutor().execute(analysisTask);
         } catch (Throwable ignored) {
+            // Executor shut down concurrently (service destroy): drop
+            // this frame; the next captured frame recreates the worker.
             workerBusy.set(false);
         }
     }
@@ -1384,12 +1428,13 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
                     : 0f;
             int estCutoff = hfKnown
                     ? estimateCutoffFrequencyHz(sr, smoothHf16Ratio, smoothHf19Ratio) : 0;
-            // Format is unknown at the tap (decoded PCM): this verdict can
-            // never claim PURE LOSSLESS. AudioFxEngine re-evaluates with the
-            // track's real container format.
-            String verdict = hfKnown
-                    ? analyzeLosslessVerdict(sr, snap.bitDepth, null, 0, smoothHf16Ratio, smoothHf19Ratio)
-                    : VERDICT_ANALYZING;
+            // The tap measures post-DSP decoded PCM only: it knows
+            // nothing about the source container, so it issues no
+            // source verdict at all. AudioFxEngine derives the
+            // container verdict from the track's real format/rate.
+            // estCutoff above remains a post-DSP HF EST, labelled as
+            // such wherever it is displayed.
+            String verdict = VERDICT_ANALYZING;
 
             // Forward unified FFT outputs from THIS SINGLE FFT to AudioAnalyzer
             UnifiedTapListener tapListener = this.unifiedTapListener;
@@ -1549,13 +1594,23 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
         return 0;
     }
 
+    /**
+     * Source verdict from source data only: the track's container
+     * format/MIME and its stored source sample rate.
+     *
+     * Deliberately NOT used: post-DSP HF ratios (EQ/exciter/limiter
+     * can create or remove HF energy, so they cannot prove the
+     * source was pure, upscaled, or cut off) and decoded-PCM
+     * bitDepth (the decoder's output encoding, e.g. float/16-bit,
+     * not the file's stored depth; the app does not store source
+     * bit depth, so hi-res depth is never claimed). A lossless
+     * container is labelled as a container: it may still hold an
+     * upscaled transcode, which this app cannot detect honestly
+     * from a post-DSP tap.
+     */
     public static String analyzeLosslessVerdict(
-            int sampleRateHz,
-            int bitDepth,
-            @Nullable String format,
-            int bitrateKbps,
-            float hf16Ratio,
-            float hf19Ratio) {
+            int sourceSampleRateHz,
+            @Nullable String format) {
         String fmt = format != null ? format.toUpperCase(java.util.Locale.US) : "";
         boolean losslessContainer = fmt.contains("FLAC") || fmt.contains("WAV")
                 || fmt.contains("ALAC") || fmt.contains("AIFF") || fmt.contains("AIF")
@@ -1566,33 +1621,16 @@ public class AudioSpectrumTapProcessor implements TeeAudioProcessor.AudioBufferS
                 || fmt.contains("AAC") || fmt.contains("OGG") || fmt.contains("OPUS")
                 || fmt.contains("M4A") || fmt.contains("MP4") || fmt.contains("WMA")
                 || fmt.contains("AMR") || fmt.contains("WEBM") || fmt.contains("MKA");
-        boolean hfExtended = hf19Ratio >= 0.12f || hf16Ratio >= 0.14f;
-        boolean hfCut = hf16Ratio < 0.035f && hf19Ratio < 0.015f;
-
-        // A lossy (or unknown) container can NEVER be PURE LOSSLESS /
-        // TRUE HI-RES, however much HF energy the decoded PCM shows —
-        // e.g. a 320k MP3 with content to 19 kHz is still an MP3.
-        if (!losslessContainer) {
-            if (hfExtended || hf16Ratio >= 0.06f) {
-                return bitrateKbps >= 300 ? VERDICT_CRISP_320K : VERDICT_HF_EXTENDED_EST;
-            }
-            return lossyContainer ? VERDICT_LOSSY_CUTOFF_EST : VERDICT_ANALYZING;
+        if (losslessContainer) {
+            // Stored source rate is a fact; append it at hi-res rates
+            // without claiming stored bit depth or provenance.
+            return sourceSampleRateHz >= 88200
+                    ? VERDICT_LOSSLESS_CONTAINER + " "
+                            + Math.round(sourceSampleRateHz / 1000f) + "kHz"
+                    : VERDICT_LOSSLESS_CONTAINER;
         }
-        if (hfCut) {
-            return VERDICT_UPSCALED_FAKE;
-        }
-        if (sampleRateHz >= 88200 && bitDepth >= 24 && hf19Ratio >= 0.10f) {
-            return VERDICT_TRUE_HIRES;
-        }
-        if (hfExtended) {
-            return (sampleRateHz >= 48000 && bitDepth >= 24 && hf19Ratio >= 0.16f)
-                    ? VERDICT_TRUE_HIRES
-                    : VERDICT_PURE_LOSSLESS;
-        }
-        if (hf16Ratio >= 0.06f) {
-            return VERDICT_PURE_LOSSLESS;
-        }
-        return VERDICT_UPSCALED_FAKE;
+        if (lossyContainer) return VERDICT_LOSSY_CONTAINER;
+        return VERDICT_SOURCE_UNKNOWN;
     }
 
     private void updateBpmTracker(float currentBass, long nowMs) {

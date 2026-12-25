@@ -339,6 +339,11 @@ public final class DisplayAndGesturesDialog {
         proTelemetryText.setTextSize(11f);
         proTelemetryText.setLineSpacing(0f, 1.2f);
         proTelemetryText.setPadding(0, 0, 0, Math.round(6 * dp));
+        // Live telemetry: refresh periodically while the sheet is open
+        // (previously it only updated when a control below changed, so
+        // the "live" values froze). The loop stops on dismiss; control
+        // changes below removeCallbacks + postDelayed(80) to refresh
+        // sooner, which also resets this timer, so copies never stack.
         Runnable refreshTelemetry = new Runnable() {
             @Override
             public void run() {
@@ -350,6 +355,10 @@ public final class DisplayAndGesturesDialog {
                         fxEngine.getLiveAutoBalanceDb(),
                         fxEngine.getLiveSpectralNotchCutDb(),
                         fxEngine.getLiveFatigueGuardAttenDb()));
+                proTelemetryText.removeCallbacks(this);
+                if (dialog.isShowing()) {
+                    proTelemetryText.postDelayed(this, 500L);
+                }
             }
         };
         refreshTelemetry.run();
@@ -424,8 +433,13 @@ public final class DisplayAndGesturesDialog {
             proTelemetryText.postDelayed(refreshTelemetry, 80L);
                 });
 
+        dialog.setOnDismissListener(d ->
+                proTelemetryText.removeCallbacks(refreshTelemetry));
         dialog.setContentView(scroll);
         dialog.show();
+        // Start the periodic telemetry loop now that the sheet is
+        // showing (the initial run above only filled the first values).
+        refreshTelemetry.run();
     }
 
     private static TextView createSectionHeader(Context context, float dp, @StringRes int titleRes) {

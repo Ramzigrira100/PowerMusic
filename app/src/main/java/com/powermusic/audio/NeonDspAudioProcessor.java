@@ -6,6 +6,11 @@ import androidx.media3.common.audio.BaseAudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Sample-accurate real-time Audio Processing & Purification Suite DSP inside ExoPlayer:
@@ -316,11 +321,30 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
     private final float[] cachedCurve64 = new float[64];
     private final float[] cachedCurveSpeaker48 = new float[48];
 
-    // Coefficient rebuild serialization (UI thread vs audio thread) + published snapshot for the response curve
+    // Coefficient rebuild serialization + published snapshot for the response curve.
+    // Heavy rebuilds (34 biquads + 128-point response measurement) run on a
+    // background worker, never on the audio thread during steady playback:
+    // the worker builds an immutable CoeffState and publishes it through
+    // pendingCoeffState; the audio thread only swaps that reference at a
+    // buffer boundary and copies it into the applied fields below (34*5
+    // doubles + scalars, no trig, no lock). Knob ranges and the computed
+    // values are identical to the old on-audio-thread rebuild; a change
+    // simply takes effect at the first buffer boundary after the worker
+    // finishes (sub-millisecond, typically the very next buffer).
+    // rebuildLock serializes builds against each other (worker vs the
+    // idle-UI synchronous path vs the audio thread's first-buffer /
+    // sample-rate-change fallback); the audio thread never takes it in
+    // steady state, so it can never block behind a rebuild.
     private final Object rebuildLock = new Object();
     private final Object curveLock = new Object();
-    private volatile boolean rebuildInProgress = false;
     private volatile boolean audioBusy = false;
+    private final AtomicReference<CoeffState> pendingCoeffState = new AtomicReference<>();
+    private final AtomicBoolean coeffRebuildScheduled = new AtomicBoolean(false);
+    private volatile ExecutorService coeffRebuildExecutor;
+    private final Object coeffRebuildExecutorLock = new Object();
+    // Audio-thread only: sample rate of the last applied CoeffState
+    // (0 = nothing applied yet, first buffer builds synchronously).
+    private int appliedCoeffSampleRate = 0;
     private final double[] snapB0 = new double[FILTER_COUNT];
     private final double[] snapB1 = new double[FILTER_COUNT];
     private final double[] snapB2 = new double[FILTER_COUNT];
@@ -406,7 +430,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
     private boolean activeEarFatigueGuard = true;
 
     private boolean anyDspActive = true;
-    private int configuredSampleRate = 44100;
+    private volatile int configuredSampleRate = 44100; // read by the coeff worker
 
     // Real-time dynamics, sub-harmonic bass punch & lookahead limiter state (audio thread)
     private float compEnv = 0f;
@@ -711,6 +735,95 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
     private volatile float liveInputRmsDbfs = -90.0f;
     private volatile float liveOutputRmsDbfs = -90.0f;
 
+    /**
+     * One complete, immutable-after-publication set of rebuilt DSP
+     * parameters: every field rebuildCoefficientsLocked computes.
+     * Built on the coeff worker (or, only when idle/first-buffer, on
+     * the calling thread), published via pendingCoeffState, and copied
+     * into the applied fields by the audio thread at a buffer boundary,
+     * so the audio thread never reads a half-written coefficient set
+     * and never does trig. Defaults mirror the applied-field defaults
+     * for the few fields the master-bypass branch does not set (they
+     * are unused in passthrough and fully rewritten on un-bypass).
+     * Deliberately excluded: manualServoDb/makeupAdaptDb and their
+     * gains, which the audio loop evolves continuously; the snapshot
+     * carries only the servo cap (manualExcessDb) and apply clamps /
+     * resets them on the audio thread exactly as the old rebuild did.
+     */
+    private static final class CoeffState {
+        final double[] b0 = new double[FILTER_COUNT];
+        final double[] b1 = new double[FILTER_COUNT];
+        final double[] b2 = new double[FILTER_COUNT];
+        final double[] a1 = new double[FILTER_COUNT];
+        final double[] a2 = new double[FILTER_COUNT];
+        final boolean[] filterActive = new boolean[FILTER_COUNT];
+        final int[] activeFilterIndices = new int[FILTER_COUNT];
+        int sampleRate = 44100;
+        float manualExcessDb = 0f;
+        boolean activeAntiCrackle = false;
+        boolean activeAutoBalance = false;
+        boolean activeAutoGain = false;
+        boolean activeBassMonoMaker = true;
+        boolean activeBypass = false;
+        float activeCompRatio = 3.0f;
+        float activeCompThreshDb = -12.0f;
+        boolean activeCrossfeed = false;
+        boolean activeDeEsser = false;
+        float activeDeEsserAmount = 0f;
+        boolean activeEarFatigueGuard = true;
+        boolean activeEq = true;
+        int activeFilterCount = 0;
+        float activeLimiterCeilingLinear = SAFETY_CEILING_LINEAR;
+        float activeMakeupDb = 0f;
+        float activeMakeupGain = 1.0f;
+        boolean activeMultiband = false;
+        float activeMultibandDrive = 0f;
+        boolean activeNightWhisper = false;
+        boolean activeNoiseGate = true;
+        boolean activeNoiseReduction = true;
+        float activePreCompDb = 0f;
+        boolean activeReverb = false;
+        float activeReverbDamp = 0.35f;
+        float activeReverbMix = 0.24f;
+        float activeReverbRoom = 0.78f;
+        boolean activeSpatial8d = false;
+        boolean activeSpeakerOutput = true;
+        boolean activeSpectralNotchGuard = true;
+        float activeStemBass = 1.0f;
+        float activeStemInst = 1.0f;
+        boolean activeStemMix = false;
+        float activeStemVoice = 1.0f;
+        int activeStutterDiv = 0;
+        float activeSubHarmonicAmount = 0f;
+        float activeTransientAttack = 0.20f;
+        float activeTruePeakCeilingLinear = 0.97724f;
+        float activeTubeDrive = 0f;
+        boolean activeTubeEnabled = false;
+        float activeTubeHeadroom = 1.0f;
+        boolean activeUltraHd4k = true;
+        boolean activeVocalRemover = false;
+        float activeVocalRemoverAmt = 0f;
+        boolean anyDspActive = true;
+        float bassCompensationDb = 0f;
+        float dcBlockPole = 0.9965f;
+        float effectiveCeilingDb = SAFETY_CEILING_DB;
+        float leftChannelLinearGain = 1.0f;
+        float liveFatigueGuardAttenDb = 0f;
+        float liveTruePeakGuardDb = SAFETY_CEILING_DB;
+        float manualGainDensityDb = 0f;
+        float manualGainEffectiveDb = 0f;
+        float manualGainRequestedDb = 0f;
+        float padMakeupGain = 1.0f;
+        float postChannelLinearGainL = 1.0f;
+        float postChannelLinearGainR = 1.0f;
+        float preAmpGain = 1.0f;
+        float preStageHeadroomGain = 1.0f;
+        float rightChannelLinearGain = 1.0f;
+        float stereoWidthMultiplier = 1.0f;
+        int targetStutterFrames = 0;
+        float totalBassBoostDb = 0f;
+    }
+
     private static float sanitizeFloat(float v, float min, float max, float fallback) {
         if (!Float.isFinite(v)) return fallback;
         return Math.max(min, Math.min(max, v));
@@ -747,7 +860,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             this.loudnessPercent = Math.max(0, Math.min(100, loudnessPercent));
             this.balancePercent = Math.max(-100, Math.min(100, balancePercent));
             this.spatial8dEnabled = spatial8dEnabled;
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
@@ -779,7 +892,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             this.autoGainEnabled = autoGainEnabled;
             this.hpfHz = Math.max(20, Math.min(250, hpfHz));
             this.lpfHz = Math.max(8000, Math.min(22000, lpfHz));
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
@@ -807,7 +920,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             this.reverbMixPercent = Math.max(0, Math.min(100, reverbMixPercent));
             this.djFilterPercent = Math.max(-100, Math.min(100, djFilterPercent));
             this.activePadMode = Math.max(PAD_NONE, Math.min(PAD_LOFI_RADIO, activePadMode));
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
@@ -827,7 +940,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             this.harmanTargetEnabled = harmanTargetEnabled;
             this.stutterDiv = Math.max(0, Math.min(3, stutterDiv));
             this.stutterBpm = sanitizeFloat(stutterBpm, 60f, 190f, 120f);
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
@@ -836,7 +949,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         synchronized (paramLock) {
             if (Math.abs(this.stutterBpm - clamped) >= 0.4f) {
                 this.stutterBpm = clamped;
-                this.coeffsDirty = true;
+                markCoeffsDirty();
             }
         }
     }
@@ -849,14 +962,14 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             this.ultraHd4kEnabled = ultraHd4kEnabled;
             this.antiCrackleEnabled = antiCrackleEnabled;
             this.speakerOutputMode = speakerOutputMode;
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
     public void setAutoBalanceEnabled(boolean enabled) {
         synchronized (paramLock) {
             this.autoBalanceEnabled = enabled;
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
@@ -895,7 +1008,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             // Ceiling (-1.5dBTP BT), low-stack cap and HPF floor depend on the route;
             // without this the old route's protection stayed active until the next
             // unrelated parameter change.
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
         if (bluetooth && qualityLevel > QUALITY_BALANCED) {
             requestedQualityLevel = QUALITY_BALANCED;
@@ -908,7 +1021,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         int clamped = Math.max(BT_CODEC_UNKNOWN, Math.min(BT_CODEC_LC3, codecProfile));
         if (this.bluetoothCodecProfile != clamped) {
             this.bluetoothCodecProfile = clamped;
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
@@ -955,7 +1068,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             this.stemVoiceFocusPercent = Math.max(0, Math.min(150, stemVoiceFocusPercent));
             this.stemInstrumentalPercent = Math.max(0, Math.min(150, stemInstrumentalPercent));
             this.stemSubBassPercent = Math.max(0, Math.min(150, stemSubBassPercent));
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
@@ -977,7 +1090,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             this.truePeakGuardMode = Math.max(TP_GUARD_AUTO, Math.min(TP_GUARD_OFF, truePeakGuardMode));
             this.spectralNotchGuardEnabled = spectralNotchGuardEnabled;
             this.earFatigueGuardEnabled = earFatigueGuardEnabled;
-            this.coeffsDirty = true;
+            markCoeffsDirty();
         }
     }
 
@@ -987,7 +1100,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             if (Math.abs(this.outputVolumeScale - clamped) >= 0.02f) {
                 this.outputVolumeScale = clamped;
                 if (this.equalLoudnessEnabled) {
-                    this.coeffsDirty = true;
+                    markCoeffsDirty();
                 }
             }
         }
@@ -998,7 +1111,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         synchronized (paramLock) {
             if (Math.abs(this.crossfadeSweepLevel - clamped) >= 0.015f) {
                 this.crossfadeSweepLevel = clamped;
-                this.coeffsDirty = true;
+                markCoeffsDirty();
             }
         }
     }
@@ -1391,9 +1504,15 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
      */
     public void computeFrequencyResponseDb(float[] outDb, float minHz, float maxHz) {
         if (outDb == null || outDb.length == 0) return;
-        // Only rebuild from UI thread when playback is idle so the audio thread never blocks on rebuildLock
+        // Playback idle: rebuild synchronously on this (UI) thread as
+        // before, so the curve is exact immediately; the audio thread
+        // applies the published snapshot at its next buffer. While
+        // playing, just make sure the worker is on it and read the
+        // last published curve snapshot.
         if (!playbackActive && !audioBusy) {
-            rebuildCoefficientsIfNeeded();
+            rebuildCoefficientsSynchronouslyIfNeeded();
+        } else if (coeffsDirty) {
+            scheduleCoeffRebuild();
         }
         int count = outDb.length;
         int curVer = coeffVersion;
@@ -1480,7 +1599,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         updateEnvelopeTimeConstants(configuredSampleRate);
         // Block timing/K filters are sample-rate dependent: re-measure.
         normResetPending = true;
-        coeffsDirty = true;
+        markCoeffsDirty();
         return inputAudioFormat;
     }
 
@@ -1828,42 +1947,240 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         liveFatigueGuardAttenDb = 0f;
     }
 
+    /** Marks parameters changed and wakes the coeff worker (coalesced). */
+    private void markCoeffsDirty() {
+        coeffsDirty = true;
+        scheduleCoeffRebuild();
+    }
+
     /**
-     * Rebuilds filter coefficients if parameters changed. Serialized by rebuildLock so that two threads
-     * (audio + UI) can never write the coefficient arrays at the same time, and a thread arriving while a
-     * rebuild is in progress waits for it to finish instead of reading half-written coefficients.
+     * Queues a background rebuild if one is not already queued/running.
+     * Safe from any thread (setters call it under paramLock; execute()
+     * is non-blocking and the worker only ever waits on paramLock for
+     * its brief parameter snapshot). A burst of knob movements
+     * coalesces into at most one extra rebuild with the latest values.
      */
-    private void rebuildCoefficientsIfNeeded() {
-        if (!coeffsDirty && !rebuildInProgress) return;
+    private void scheduleCoeffRebuild() {
+        if (!coeffRebuildScheduled.compareAndSet(false, true)) return;
+        try {
+            ensureCoeffRebuildExecutor().execute(this::runCoeffRebuildWorker);
+        } catch (RejectedExecutionException e) {
+            // Executor shut down concurrently (engine shutdown): the
+            // next buffer boundary / setter reschedules, and the
+            // first-buffer fallback still guarantees correct coeffs.
+            coeffRebuildScheduled.set(false);
+        }
+    }
+
+    private ExecutorService ensureCoeffRebuildExecutor() {
+        ExecutorService executor = coeffRebuildExecutor;
+        if (executor != null && !executor.isShutdown()) return executor;
+        synchronized (coeffRebuildExecutorLock) {
+            executor = coeffRebuildExecutor;
+            if (executor == null || executor.isShutdown()) {
+                executor = Executors.newSingleThreadExecutor(runnable -> {
+                    Thread thread = new Thread(runnable, "neon-coeff-rebuild");
+                    thread.setDaemon(true);
+                    thread.setPriority(Thread.NORM_PRIORITY - 1);
+                    return thread;
+                });
+                coeffRebuildExecutor = executor;
+            }
+            return executor;
+        }
+    }
+
+    /**
+     * Stops the coeff worker thread. Called from AudioFxEngine
+     * shutdown (this processor lives in that singleton); the next
+     * parameter change or buffer boundary lazily recreates it, so
+     * shutdown can never break reuse. A rebuild already running
+     * finishes and publishes normally.
+     */
+    public void shutdownCoeffRebuildWorker() {
+        synchronized (coeffRebuildExecutorLock) {
+            ExecutorService executor = coeffRebuildExecutor;
+            coeffRebuildExecutor = null;
+            if (executor != null) executor.shutdown();
+        }
+    }
+
+    private void runCoeffRebuildWorker() {
+        boolean failed = false;
+        try {
+            while (coeffsDirty) {
+                synchronized (rebuildLock) {
+                    if (!coeffsDirty) break;
+                    buildAndPublishCoeffStateLocked();
+                }
+            }
+        } catch (Throwable t) {
+            // Never let the worker die silently with stale coeffs: stay
+            // dirty so the next buffer boundary retries (and the
+            // first-buffer / sample-rate fallback builds synchronously).
+            coeffsDirty = true;
+            failed = true;
+        } finally {
+            coeffRebuildScheduled.set(false);
+            // A setter that raced the loop exit saw scheduled==true and
+            // did not queue; pick its change up here instead of losing
+            // it. After a failure, do not spin-retry here: the next
+            // buffer boundary reschedules once.
+            if (coeffsDirty && !failed) scheduleCoeffRebuild();
+        }
+    }
+
+    /**
+     * Synchronous rebuild for the two cases that must not wait for the
+     * worker: playback idle (UI curve, as before) and the audio
+     * thread's first buffer / sample-rate change (coefficients for the
+     * wrong rate, or none at all, must never reach the speakers).
+     * Steady-state knob changes never take this path.
+     */
+    private void rebuildCoefficientsSynchronouslyIfNeeded() {
+        if (!coeffsDirty) return;
         synchronized (rebuildLock) {
             if (!coeffsDirty) return;
-            rebuildInProgress = true;
-            try {
-                rebuildCoefficientsLocked();
-                publishCurveSnapshot();
-                coeffVersion++;
-            } finally {
-                rebuildInProgress = false;
-            }
+            buildAndPublishCoeffStateLocked();
         }
     }
 
-    private void publishCurveSnapshot() {
+    /** Caller must hold rebuildLock and have checked coeffsDirty. */
+    private void buildAndPublishCoeffStateLocked() {
+        CoeffState state = new CoeffState();
+        rebuildCoefficientsLocked(state);
+        publishCurveSnapshot(state);
+        coeffVersion++;
+        pendingCoeffState.set(state);
+    }
+
+    /**
+     * Audio thread, buffer boundary: swap in the newest rebuilt
+     * snapshot (cheap copy, no trig, no lock) and make sure the worker
+     * is handling any newer knob change. Only the first buffer ever
+     * and a sample-rate change build synchronously here, exactly where
+     * the old code rebuilt on every change.
+     */
+    private void applyPendingCoefficients() {
+        CoeffState state = pendingCoeffState.getAndSet(null);
+        if (state != null) applyCoeffState(state);
+        if (!coeffsDirty) return;
+        scheduleCoeffRebuild();
+        if (appliedCoeffSampleRate == 0
+                || appliedCoeffSampleRate != configuredSampleRate) {
+            rebuildCoefficientsSynchronouslyIfNeeded();
+            state = pendingCoeffState.getAndSet(null);
+            if (state != null) applyCoeffState(state);
+        }
+    }
+
+    /** Audio thread only: copy a published snapshot into the applied fields. */
+    private void applyCoeffState(CoeffState s) {
+        System.arraycopy(s.b0, 0, b0, 0, FILTER_COUNT);
+        System.arraycopy(s.b1, 0, b1, 0, FILTER_COUNT);
+        System.arraycopy(s.b2, 0, b2, 0, FILTER_COUNT);
+        System.arraycopy(s.a1, 0, a1, 0, FILTER_COUNT);
+        System.arraycopy(s.a2, 0, a2, 0, FILTER_COUNT);
+        System.arraycopy(s.filterActive, 0, filterActive, 0, FILTER_COUNT);
+        System.arraycopy(s.activeFilterIndices, 0, activeFilterIndices, 0, FILTER_COUNT);
+        activeAntiCrackle = s.activeAntiCrackle;
+        activeAutoBalance = s.activeAutoBalance;
+        activeAutoGain = s.activeAutoGain;
+        activeBassMonoMaker = s.activeBassMonoMaker;
+        activeBypass = s.activeBypass;
+        activeCompRatio = s.activeCompRatio;
+        activeCompThreshDb = s.activeCompThreshDb;
+        activeCrossfeed = s.activeCrossfeed;
+        activeDeEsser = s.activeDeEsser;
+        activeDeEsserAmount = s.activeDeEsserAmount;
+        activeEarFatigueGuard = s.activeEarFatigueGuard;
+        activeEq = s.activeEq;
+        activeFilterCount = s.activeFilterCount;
+        activeLimiterCeilingLinear = s.activeLimiterCeilingLinear;
+        activeMakeupDb = s.activeMakeupDb;
+        activeMakeupGain = s.activeMakeupGain;
+        activeMultiband = s.activeMultiband;
+        activeMultibandDrive = s.activeMultibandDrive;
+        activeNightWhisper = s.activeNightWhisper;
+        activeNoiseGate = s.activeNoiseGate;
+        activeNoiseReduction = s.activeNoiseReduction;
+        activePreCompDb = s.activePreCompDb;
+        activeReverb = s.activeReverb;
+        activeReverbDamp = s.activeReverbDamp;
+        activeReverbMix = s.activeReverbMix;
+        activeReverbRoom = s.activeReverbRoom;
+        activeSpatial8d = s.activeSpatial8d;
+        activeSpeakerOutput = s.activeSpeakerOutput;
+        activeSpectralNotchGuard = s.activeSpectralNotchGuard;
+        activeStemBass = s.activeStemBass;
+        activeStemInst = s.activeStemInst;
+        activeStemMix = s.activeStemMix;
+        activeStemVoice = s.activeStemVoice;
+        activeStutterDiv = s.activeStutterDiv;
+        activeSubHarmonicAmount = s.activeSubHarmonicAmount;
+        activeTransientAttack = s.activeTransientAttack;
+        activeTruePeakCeilingLinear = s.activeTruePeakCeilingLinear;
+        activeTubeDrive = s.activeTubeDrive;
+        activeTubeEnabled = s.activeTubeEnabled;
+        activeTubeHeadroom = s.activeTubeHeadroom;
+        activeUltraHd4k = s.activeUltraHd4k;
+        activeVocalRemover = s.activeVocalRemover;
+        activeVocalRemoverAmt = s.activeVocalRemoverAmt;
+        anyDspActive = s.anyDspActive;
+        bassCompensationDb = s.bassCompensationDb;
+        dcBlockPole = s.dcBlockPole;
+        effectiveCeilingDb = s.effectiveCeilingDb;
+        leftChannelLinearGain = s.leftChannelLinearGain;
+        liveFatigueGuardAttenDb = s.liveFatigueGuardAttenDb;
+        liveTruePeakGuardDb = s.liveTruePeakGuardDb;
+        manualGainDensityDb = s.manualGainDensityDb;
+        manualGainEffectiveDb = s.manualGainEffectiveDb;
+        manualGainRequestedDb = s.manualGainRequestedDb;
+        padMakeupGain = s.padMakeupGain;
+        postChannelLinearGainL = s.postChannelLinearGainL;
+        postChannelLinearGainR = s.postChannelLinearGainR;
+        preAmpGain = s.preAmpGain;
+        preStageHeadroomGain = s.preStageHeadroomGain;
+        rightChannelLinearGain = s.rightChannelLinearGain;
+        stereoWidthMultiplier = s.stereoWidthMultiplier;
+        targetStutterFrames = s.targetStutterFrames;
+        totalBassBoostDb = s.totalBassBoostDb;
+        appliedCoeffSampleRate = s.sampleRate;
+        if (s.activeBypass) {
+            // Same resets the old bypass rebuild performed, done here
+            // because servo/adaptation state is owned by the audio loop.
+            manualServoDb = 0f;
+            manualServoGain = 1.0f;
+            makeupAdaptDb = 0f;
+            makeupAdaptGain = 1.0f;
+            liveSpectralNotchCutDb = 0f;
+        } else if (manualServoDb > s.manualExcessDb) {
+            manualServoDb = s.manualExcessDb;
+        }
+    }
+
+    private void publishCurveSnapshot(CoeffState s) {
         synchronized (curveLock) {
-            System.arraycopy(b0, 0, snapB0, 0, FILTER_COUNT);
-            System.arraycopy(b1, 0, snapB1, 0, FILTER_COUNT);
-            System.arraycopy(b2, 0, snapB2, 0, FILTER_COUNT);
-            System.arraycopy(a1, 0, snapA1, 0, FILTER_COUNT);
-            System.arraycopy(a2, 0, snapA2, 0, FILTER_COUNT);
-            System.arraycopy(filterActive, 0, snapActive, 0, FILTER_COUNT);
-            snapAnyDsp = anyDspActive;
-            snapSampleRate = configuredSampleRate;
+            System.arraycopy(s.b0, 0, snapB0, 0, FILTER_COUNT);
+            System.arraycopy(s.b1, 0, snapB1, 0, FILTER_COUNT);
+            System.arraycopy(s.b2, 0, snapB2, 0, FILTER_COUNT);
+            System.arraycopy(s.a1, 0, snapA1, 0, FILTER_COUNT);
+            System.arraycopy(s.a2, 0, snapA2, 0, FILTER_COUNT);
+            System.arraycopy(s.filterActive, 0, snapActive, 0, FILTER_COUNT);
+            snapAnyDsp = s.anyDspActive;
+            snapSampleRate = s.sampleRate;
         }
     }
 
-    private void rebuildCoefficientsLocked() {
+    /**
+     * Computes every coefficient/parameter into {@code s} (never into
+     * the applied fields). Caller holds rebuildLock. Parameter values,
+     * ranges and formulas are unchanged from the old audio-thread
+     * rebuild; only the destination and the executing thread differ.
+     */
+    private void rebuildCoefficientsLocked(CoeffState s) {
         boolean localEq;
-        float[] localBands = rebuildBandsScratch; // reused: no allocation on the audio thread
+        float[] localBands = rebuildBandsScratch; // reused; rebuildLock serializes all builds
         int localBass;
         int localVirt;
         int localLoud;
@@ -1980,96 +2297,92 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             localFatigueGuard = earFatigueGuardEnabled;
             coeffsDirty = false;
         }
+        s.sampleRate = configuredSampleRate;
 
         if (localBypass) {
             for (int f = 0; f < FILTER_COUNT; f++) {
-                filterActive[f] = false;
+                s.filterActive[f] = false;
             }
-            activeFilterCount = 0;
-            totalBassBoostDb = 0f;
-            activeEq = false;
-            activeSpatial8d = false;
-            activeNoiseGate = false;
-            activeNoiseReduction = false;
-            activeCompRatio = 1.0f;
-            activeAutoGain = false;
-            activeTubeEnabled = false;
-            activeTubeDrive = 0f;
-            activeCrossfeed = false;
-            activeReverb = false;
-            activeMultiband = false;
-            activeDeEsser = false;
-            activeVocalRemover = false;
-            activeStutterDiv = 0;
-            activeUltraHd4k = false;
+            s.activeFilterCount = 0;
+            s.totalBassBoostDb = 0f;
+            s.activeEq = false;
+            s.activeSpatial8d = false;
+            s.activeNoiseGate = false;
+            s.activeNoiseReduction = false;
+            s.activeCompRatio = 1.0f;
+            s.activeAutoGain = false;
+            s.activeTubeEnabled = false;
+            s.activeTubeDrive = 0f;
+            s.activeCrossfeed = false;
+            s.activeReverb = false;
+            s.activeMultiband = false;
+            s.activeDeEsser = false;
+            s.activeVocalRemover = false;
+            s.activeStutterDiv = 0;
+            s.activeUltraHd4k = false;
             // Master bypass = true passthrough: queueInputInternal copies the
-            // decoded PCM bit-transparently (anyDspActive=false below), so no
+            // decoded PCM bit-transparently (s.anyDspActive=false below), so no
             // stage — tone, dynamics, DC blocker or limiter — touches it.
-            activeAntiCrackle = false;
-            activeSpeakerOutput = localSpeaker;
-            activeAutoBalance = false;
-            bassCompensationDb = 0f;
-            activeNightWhisper = false;
-            activeStemMix = false;
-            activeStemVoice = 1.0f;
-            activeStemInst = 1.0f;
-            activeStemBass = 1.0f;
-            activeSubHarmonicAmount = 0f;
-            activeBassMonoMaker = false;
-            activeTransientAttack = 0f;
+            s.activeAntiCrackle = false;
+            s.activeSpeakerOutput = localSpeaker;
+            s.activeAutoBalance = false;
+            s.bassCompensationDb = 0f;
+            s.activeNightWhisper = false;
+            s.activeStemMix = false;
+            s.activeStemVoice = 1.0f;
+            s.activeStemInst = 1.0f;
+            s.activeStemBass = 1.0f;
+            s.activeSubHarmonicAmount = 0f;
+            s.activeBassMonoMaker = false;
+            s.activeTransientAttack = 0f;
             // No ceiling is enforced in bypass; report 0 dB (none), not a
             // safety ceiling that is not actually in the path.
-            activeBypass = true;
-            effectiveCeilingDb = 0f;
-            activeTruePeakCeilingLinear = 1.0f;
-            activePreCompDb = 0f;
-            manualGainRequestedDb = 0f;
-            manualGainEffectiveDb = 0f;
-            manualGainDensityDb = 0f;
-            manualServoDb = 0f;
-            manualServoGain = 1.0f;
-            activeMakeupDb = 0f;
-            activeMakeupGain = 1.0f;
-            makeupAdaptDb = 0f;
-            makeupAdaptGain = 1.0f;
-            activeSpectralNotchGuard = false;
-            activeEarFatigueGuard = false;
-            liveTruePeakGuardDb = effectiveCeilingDb;
-            liveSpectralNotchCutDb = 0f;
-            liveFatigueGuardAttenDb = 0f;
-            stereoWidthMultiplier = 1.0f;
-            preAmpGain = 1.0f;
-            leftChannelLinearGain = 1.0f;
-            rightChannelLinearGain = 1.0f;
-            preStageHeadroomGain = 1.0f;
-            postChannelLinearGainL = 1.0f;
-            postChannelLinearGainR = 1.0f;
-            activeLimiterCeilingLinear = activeTruePeakCeilingLinear;
-            padMakeupGain = 1.0f;
-            anyDspActive = false; // passthrough branch in queueInputInternal
+            s.activeBypass = true;
+            s.effectiveCeilingDb = 0f;
+            s.activeTruePeakCeilingLinear = 1.0f;
+            s.activePreCompDb = 0f;
+            s.manualGainRequestedDb = 0f;
+            s.manualGainEffectiveDb = 0f;
+            s.manualGainDensityDb = 0f;
+            s.activeMakeupDb = 0f;
+            s.activeMakeupGain = 1.0f;
+            s.activeSpectralNotchGuard = false;
+            s.activeEarFatigueGuard = false;
+            s.liveTruePeakGuardDb = s.effectiveCeilingDb;
+            s.liveFatigueGuardAttenDb = 0f;
+            s.stereoWidthMultiplier = 1.0f;
+            s.preAmpGain = 1.0f;
+            s.leftChannelLinearGain = 1.0f;
+            s.rightChannelLinearGain = 1.0f;
+            s.preStageHeadroomGain = 1.0f;
+            s.postChannelLinearGainL = 1.0f;
+            s.postChannelLinearGainR = 1.0f;
+            s.activeLimiterCeilingLinear = s.activeTruePeakCeilingLinear;
+            s.padMakeupGain = 1.0f;
+            s.anyDspActive = false; // passthrough branch in queueInputInternal
             return;
         }
-        activeBypass = false;
+        s.activeBypass = false;
 
-        activeUltraHd4k = local4k;
-        activeAntiCrackle = localAntiCrackle;
-        activeSpeakerOutput = localSpeaker;
-        activeAutoBalance = localAutoBalance;
-        activeNightWhisper = localNightWhisper;
-        activeStemVoice = localStemVoice / 100.0f;
-        activeStemInst = localStemInst / 100.0f;
-        activeStemBass = localStemBass / 100.0f;
-        activeStemMix = localStemVoice != 100 || localStemInst != 100 || localStemBass != 100;
+        s.activeUltraHd4k = local4k;
+        s.activeAntiCrackle = localAntiCrackle;
+        s.activeSpeakerOutput = localSpeaker;
+        s.activeAutoBalance = localAutoBalance;
+        s.activeNightWhisper = localNightWhisper;
+        s.activeStemVoice = localStemVoice / 100.0f;
+        s.activeStemInst = localStemInst / 100.0f;
+        s.activeStemBass = localStemBass / 100.0f;
+        s.activeStemMix = localStemVoice != 100 || localStemInst != 100 || localStemBass != 100;
 
         int sr = Math.max(8000, configuredSampleRate);
-        activeEq = localEq;
-        activeSpatial8d = local8d;
+        s.activeEq = localEq;
+        s.activeSpatial8d = local8d;
         boolean eveningLevel = localPadMode == PAD_NIGHT_MODE || localNightWhisper;
-        activeCompRatio = eveningLevel ? Math.max(localCompRatio, 5.2f) : localCompRatio;
-        activeCompThreshDb = eveningLevel ? Math.min(localCompThresh, -21.0f) : localCompThresh;
-        activeNoiseGate = localGate;
-        activeNoiseReduction = localNr;
-        activeAutoGain = localAutoGain;
+        s.activeCompRatio = eveningLevel ? Math.max(localCompRatio, 5.2f) : localCompRatio;
+        s.activeCompThreshDb = eveningLevel ? Math.min(localCompThresh, -21.0f) : localCompThresh;
+        s.activeNoiseGate = localGate;
+        s.activeNoiseReduction = localNr;
+        s.activeAutoGain = localAutoGain;
         float effLimiterDb = eveningLevel ? Math.min(localLimiterDb, -2.5f) : localLimiterDb;
         // Safety ceiling is a hard cap, not a mode: TP_GUARD_OFF / anti-crackle off / limiter
         // knob at 0% (7% in the UI = -0.84dB) can never raise the final ceiling above
@@ -2081,51 +2394,51 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                 : SAFETY_CEILING_DB;
         float tpGuardDb = localTpGuardMode == TP_GUARD_WIRED_HIFI && !bluetoothOutputMode
                 ? SAFETY_CEILING_DB : safetyDb;
-        effectiveCeilingDb = Math.max(-12f, Math.min(effLimiterDb, tpGuardDb));
-        liveTruePeakGuardDb = effectiveCeilingDb;
-        activeTruePeakCeilingLinear = (float) Math.pow(10.0, effectiveCeilingDb / 20.0);
-        activeLimiterCeilingLinear = activeTruePeakCeilingLinear;
+        s.effectiveCeilingDb = Math.max(-12f, Math.min(effLimiterDb, tpGuardDb));
+        s.liveTruePeakGuardDb = s.effectiveCeilingDb;
+        s.activeTruePeakCeilingLinear = (float) Math.pow(10.0, s.effectiveCeilingDb / 20.0);
+        s.activeLimiterCeilingLinear = s.activeTruePeakCeilingLinear;
         // On Bluetooth, sub-bass (<110 Hz) is always mono-summed: identical
         // L/R bass costs the lossy codec almost no bits, freeing bitrate for
         // the rest of the spectrum (purity), and matches how sub is heard.
-        activeBassMonoMaker = localBassMono || bluetoothOutputMode;
-        activeTransientAttack = localTransAtkPct / 100.0f;
-        activeSpectralNotchGuard = localSpectralNotch;
-        activeEarFatigueGuard = localFatigueGuard;
+        s.activeBassMonoMaker = localBassMono || bluetoothOutputMode;
+        s.activeTransientAttack = localTransAtkPct / 100.0f;
+        s.activeSpectralNotchGuard = localSpectralNotch;
+        s.activeEarFatigueGuard = localFatigueGuard;
 
-        activeTubeEnabled = localTubeOn || (localPadMode == PAD_LOFI_RADIO);
-        activeTubeDrive = activeTubeEnabled
+        s.activeTubeEnabled = localTubeOn || (localPadMode == PAD_LOFI_RADIO);
+        s.activeTubeDrive = s.activeTubeEnabled
                 ? (localPadMode == PAD_LOFI_RADIO ? Math.max(0.45f, localTubeDrive / 100f) : (localTubeDrive / 100f))
                 : 0f;
-        activeCrossfeed = localCrossfeed;
-        activeReverb = localReverb && localRevMix > 0;
-        activeReverbRoom = 0.68f + (localRevRoom / 100f) * 0.27f;
-        activeReverbDamp = 0.12f + (localRevDamp / 100f) * 0.68f;
-        activeReverbMix = (localRevMix / 100f) * 0.55f;
-        padMakeupGain = (localPadMode == PAD_NIGHT_MODE) ? 1.48f : 1.0f;
+        s.activeCrossfeed = localCrossfeed;
+        s.activeReverb = localReverb && localRevMix > 0;
+        s.activeReverbRoom = 0.68f + (localRevRoom / 100f) * 0.27f;
+        s.activeReverbDamp = 0.12f + (localRevDamp / 100f) * 0.68f;
+        s.activeReverbMix = (localRevMix / 100f) * 0.55f;
+        s.padMakeupGain = (localPadMode == PAD_NIGHT_MODE) ? 1.48f : 1.0f;
 
-        activeMultiband = localMultiband && localMbDrive > 0;
-        activeMultibandDrive = localMbDrive / 100f;
-        activeDeEsser = localDeEsser > 4;
-        activeDeEsserAmount = localDeEsser / 100f;
-        activeVocalRemover = localVocalRem > 4;
-        activeVocalRemoverAmt = localVocalRem / 100f;
-        activeStutterDiv = localStutterDiv;
-        if (activeStutterDiv > 0) {
+        s.activeMultiband = localMultiband && localMbDrive > 0;
+        s.activeMultibandDrive = localMbDrive / 100f;
+        s.activeDeEsser = localDeEsser > 4;
+        s.activeDeEsserAmount = localDeEsser / 100f;
+        s.activeVocalRemover = localVocalRem > 4;
+        s.activeVocalRemoverAmt = localVocalRem / 100f;
+        s.activeStutterDiv = localStutterDiv;
+        if (s.activeStutterDiv > 0) {
             float beatSec = 60.0f / Math.max(60f, localStutterBpm);
-            float divScale = activeStutterDiv == 1 ? 0.25f : (activeStutterDiv == 2 ? 0.125f : 0.0625f);
+            float divScale = s.activeStutterDiv == 1 ? 0.25f : (s.activeStutterDiv == 2 ? 0.125f : 0.0625f);
             int maxSafe = Math.max(2048, sr / 2 - 1);
-            targetStutterFrames = Math.max(512, Math.min(maxSafe, Math.round(sr * beatSec * divScale * 4f)));
+            s.targetStutterFrames = Math.max(512, Math.min(maxSafe, Math.round(sr * beatSec * divScale * 4f)));
         } else {
-            targetStutterFrames = 0;
+            s.targetStutterFrames = 0;
         }
 
         // Combine Virtualizer (0..100%) and Purification Stereo Width (0..200%) cleanly
         float widthFromSuite = localStereoWidth / 100.0f; // 0..2.0 (1.0 = normal)
         float virtExtra = localEq ? (localVirt / 100.0f) * 0.25f : 0f;
-        stereoWidthMultiplier = localEq ? Math.max(0f, Math.min(2.25f, widthFromSuite + virtExtra)) : 1.0f;
+        s.stereoWidthMultiplier = localEq ? Math.max(0f, Math.min(2.25f, widthFromSuite + virtExtra)) : 1.0f;
         if (localPadMode == PAD_VOCAL_FOCUS) {
-            stereoWidthMultiplier = Math.min(stereoWidthMultiplier, 0.42f);
+            s.stereoWidthMultiplier = Math.min(s.stereoWidthMultiplier, 0.42f);
         }
 
         float leftBal = localBalance > 0 ? Math.max(0f, 1.0f - (localBalance / 100.0f)) : 1.0f;
@@ -2138,34 +2451,35 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         // arrives, while +18 on hot material adds density, not peak/clip.
         float effGainLDb = softSaturateManualGainDb(localGainL);
         float effGainRDb = softSaturateManualGainDb(localGainR);
-        manualGainRequestedDb = Math.max(localGainL, localGainR);
-        manualGainEffectiveDb = Math.max(effGainLDb, effGainRDb);
-        float manualExcessDb = Math.max(0f, manualGainRequestedDb - manualGainEffectiveDb);
-        manualGainDensityDb = Math.min(4.0f, manualExcessDb * 0.5f);
-        if (manualServoDb > manualExcessDb) manualServoDb = manualExcessDb;
+        s.manualGainRequestedDb = Math.max(localGainL, localGainR);
+        s.manualGainEffectiveDb = Math.max(effGainLDb, effGainRDb);
+        float manualExcessDb = Math.max(0f, s.manualGainRequestedDb - s.manualGainEffectiveDb);
+        s.manualGainDensityDb = Math.min(4.0f, manualExcessDb * 0.5f);
+        // Servo itself is audio-loop state; carry only its cap for apply.
+        s.manualExcessDb = manualExcessDb;
         // Density: excess manual gain lowers the compressor threshold and raises
         // its ratio a little, trading peak for RMS/crest density before the limiter.
-        if (manualGainDensityDb > 0f && activeCompRatio > 1.02f) {
-            activeCompThreshDb -= manualGainDensityDb * 0.75f;
-            activeCompRatio = Math.min(8.0f, activeCompRatio + manualGainDensityDb * 0.25f);
+        if (s.manualGainDensityDb > 0f && s.activeCompRatio > 1.02f) {
+            s.activeCompThreshDb -= s.manualGainDensityDb * 0.75f;
+            s.activeCompRatio = Math.min(8.0f, s.activeCompRatio + s.manualGainDensityDb * 0.25f);
         }
-        leftChannelLinearGain = (float) Math.pow(10.0, effGainLDb / 20.0);
-        rightChannelLinearGain = (float) Math.pow(10.0, effGainRDb / 20.0);
+        s.leftChannelLinearGain = (float) Math.pow(10.0, effGainLDb / 20.0);
+        s.rightChannelLinearGain = (float) Math.pow(10.0, effGainRDb / 20.0);
         // Negative common trim is moved BEFORE the boost chain; the automatic preamp
         // compensation (computed at the end of this rebuild from the measured static
-        // response) multiplies into preStageHeadroomGain there. Post gains restore only
+        // response) multiplies into s.preStageHeadroomGain there. Post gains restore only
         // the trim ratio, never the preamp compensation. Balance is differential
         // attenuation only and stays in the post gains: folding it into the common
         // trim used to boost the unattenuated channel by up to +16.5dB post-dynamics.
         float trimPre = Math.max(0.15f, Math.min(1.0f,
-                Math.min(leftChannelLinearGain, rightChannelLinearGain)));
-        preStageHeadroomGain = trimPre;
-        postChannelLinearGainL = leftBal * leftChannelLinearGain / trimPre;
-        postChannelLinearGainR = rightBal * rightChannelLinearGain / trimPre;
+                Math.min(s.leftChannelLinearGain, s.rightChannelLinearGain)));
+        s.preStageHeadroomGain = trimPre;
+        s.postChannelLinearGainL = leftBal * s.leftChannelLinearGain / trimPre;
+        s.postChannelLinearGainR = rightBal * s.rightChannelLinearGain / trimPre;
 
         // Pre-amp from Loudness slider
         float loudDb = localEq ? (localLoud / 100f) * 4.5f : 0f;
-        preAmpGain = (float) Math.pow(10.0, loudDb / 20.0);
+        s.preAmpGain = (float) Math.pow(10.0, loudDb / 20.0);
 
         boolean anyFilter = false;
         // [0..9] 10-band Peaking Filters (31Hz..16kHz, -15dB..+15dB)
@@ -2175,10 +2489,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                 gain *= (localBass / 100f);
             }
             if (Math.abs(gain) < 0.08f || BAND_FREQS_HZ[i] >= sr * 0.46f) {
-                filterActive[i] = false;
+                s.filterActive[i] = false;
             } else {
-                computePeakingFilter(i, sr, BAND_FREQS_HZ[i], PEAK_Q, gain);
-                filterActive[i] = true;
+                computePeakingFilter(s, i, sr, BAND_FREQS_HZ[i], PEAK_Q, gain);
+                s.filterActive[i] = true;
                 anyFilter = true;
             }
         }
@@ -2216,31 +2530,31 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             lowStackDb = sliderShelfDb + warmthPeakDb + effPurifyBass + eqLowDb + auxLowDb;
         }
         if (!localEq || localBass == 100) {
-            filterActive[IDX_BASS_SLIDER] = false;
-            filterActive[IDX_SUB_WARMTH] = false;
+            s.filterActive[IDX_BASS_SLIDER] = false;
+            s.filterActive[IDX_SUB_WARMTH] = false;
         } else if (localBass < 100) {
             float cutRatio = 1f - (localBass / 100f);
-            computeLowShelfFilter(IDX_BASS_SLIDER, sr, 95f, 0.78f, -16.5f * cutRatio);
-            filterActive[IDX_BASS_SLIDER] = true;
-            filterActive[IDX_SUB_WARMTH] = false;
+            computeLowShelfFilter(s, IDX_BASS_SLIDER, sr, 95f, 0.78f, -16.5f * cutRatio);
+            s.filterActive[IDX_BASS_SLIDER] = true;
+            s.filterActive[IDX_SUB_WARMTH] = false;
             anyFilter = true;
         } else {
-            computeLowShelfFilter(IDX_BASS_SLIDER, sr, localSpeaker ? 84f : BASS_SHELF_HZ, 0.85f, sliderShelfDb);
-            filterActive[IDX_BASS_SLIDER] = sliderShelfDb >= 0.1f;
+            computeLowShelfFilter(s, IDX_BASS_SLIDER, sr, localSpeaker ? 84f : BASS_SHELF_HZ, 0.85f, sliderShelfDb);
+            s.filterActive[IDX_BASS_SLIDER] = sliderShelfDb >= 0.1f;
             if (boostRatio > 0.08f && warmthPeakDb >= 0.1f) {
-                computePeakingFilter(IDX_SUB_WARMTH, sr, localSpeaker ? 72f : SUB_WARMTH_HZ, 1.15f, warmthPeakDb);
-                filterActive[IDX_SUB_WARMTH] = true;
+                computePeakingFilter(s, IDX_SUB_WARMTH, sr, localSpeaker ? 72f : SUB_WARMTH_HZ, 1.15f, warmthPeakDb);
+                s.filterActive[IDX_SUB_WARMTH] = true;
             } else {
-                filterActive[IDX_SUB_WARMTH] = false;
+                s.filterActive[IDX_SUB_WARMTH] = false;
             }
             anyFilter = true;
         }
         if (effPurifyBass >= 0.1f) {
-            computeLowShelfFilter(IDX_PURIFY_BASS, sr, localSpeaker ? 78f : PURIFY_BASS_HZ, 0.85f, effPurifyBass);
-            filterActive[IDX_PURIFY_BASS] = true;
+            computeLowShelfFilter(s, IDX_PURIFY_BASS, sr, localSpeaker ? 78f : PURIFY_BASS_HZ, 0.85f, effPurifyBass);
+            s.filterActive[IDX_PURIFY_BASS] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_PURIFY_BASS] = false;
+            s.filterActive[IDX_PURIFY_BASS] = false;
         }
 
         // [12..14] Sub-Bass Drive intensity for adaptive subsonic excursion guard, mud carving, and harmonic tapering
@@ -2260,28 +2574,28 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                 : (22 + Math.round(8f * excursionGuard));
         int effectiveHpf = Math.max(protectionMinHpf, localHpf);
         if (effectiveHpf > 18 && effectiveHpf < sr * 0.40f) {
-            computeHighPassFilter(IDX_HPF, sr, effectiveHpf, 0.7071f);
-            filterActive[IDX_HPF] = true;
+            computeHighPassFilter(s, IDX_HPF, sr, effectiveHpf, 0.7071f);
+            s.filterActive[IDX_HPF] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_HPF] = false;
+            s.filterActive[IDX_HPF] = false;
         }
         // DC blocker pole follows the same output policy (speaker ~30Hz, BT/wired ~12Hz).
         double dcFcHz = localSpeaker ? 30.0 : 12.0;
-        dcBlockPole = (float) Math.exp(-2.0 * Math.PI * dcFcHz / sr);
+        s.dcBlockPole = (float) Math.exp(-2.0 * Math.PI * dcFcHz / sr);
 
         // [13] Purification Suite LPF (Butterworth 2nd-order Low-Pass, active when < 21500Hz & below Nyquist)
         if (localLpf < 21500 && localLpf < sr * 0.47f) {
-            computeLowPassFilter(IDX_LPF, sr, localLpf, 0.7071f);
-            filterActive[IDX_LPF] = true;
+            computeLowPassFilter(s, IDX_LPF, sr, localLpf, 0.7071f);
+            s.filterActive[IDX_LPF] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_LPF] = false;
+            s.filterActive[IDX_LPF] = false;
         }
 
         float totalLowBoostDb = Math.max(0f, lowStackDb);
-        totalBassBoostDb = (localPadMode != PAD_BASS_KILL) ? totalLowBoostDb : 0f;
-        bassCompensationDb = (totalLowBoostDb > 4.0f && localPadMode != PAD_BASS_KILL)
+        s.totalBassBoostDb = (localPadMode != PAD_BASS_KILL) ? totalLowBoostDb : 0f;
+        s.bassCompensationDb = (totalLowBoostDb > 4.0f && localPadMode != PAD_BASS_KILL)
                 ? Math.min(3.4f, (totalLowBoostDb - 4.0f) * 0.18f)
                 : 0f;
         float maxPosBandDb = 0f;
@@ -2291,32 +2605,32 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             }
         }
         float tubeReserveDb = Math.min(9.0f, Math.max(0f,
-                totalBassBoostDb * 0.35f + maxPosBandDb * 0.25f - 2.5f));
-        activeTubeHeadroom = (float) Math.pow(10.0, -tubeReserveDb / 20.0);
+                s.totalBassBoostDb * 0.35f + maxPosBandDb * 0.25f - 2.5f));
+        s.activeTubeHeadroom = (float) Math.pow(10.0, -tubeReserveDb / 20.0);
 
         // Dynamic Anti-Mud Guard (210Hz, Q=1.22) + Band-Limited Pure 2nd-Harmonic Sub-Bass Warmth (tapers at extreme drive)
         float driveTaper = combinedSubDrive > 0.55f ? Math.max(0.28f, 1.0f - (combinedSubDrive - 0.55f) * 1.35f) : 1.0f;
         float synthScale = (localSubHarmPct / 100.0f) * (localSpeaker ? 0.12f : 0.20f) * driveTaper;
-        activeSubHarmonicAmount = localPadMode != PAD_BASS_KILL
+        s.activeSubHarmonicAmount = localPadMode != PAD_BASS_KILL
                 ? Math.max(combinedSubDrive > 0.05f ? (combinedSubDrive * (localSpeaker ? 0.05f : 0.085f) * driveTaper) : 0f, synthScale)
                 : 0f;
 
         if (combinedSubDrive > 0.10f && localPadMode != PAD_BASS_KILL) {
             float mudCutDb = -0.9f - 4.7f * ((combinedSubDrive - 0.10f) / 0.90f);
-            computePeakingFilter(IDX_BASS_MUD_GUARD, sr, 210f, 1.22f, mudCutDb);
-            filterActive[IDX_BASS_MUD_GUARD] = true;
+            computePeakingFilter(s, IDX_BASS_MUD_GUARD, sr, 210f, 1.22f, mudCutDb);
+            s.filterActive[IDX_BASS_MUD_GUARD] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_BASS_MUD_GUARD] = false;
+            s.filterActive[IDX_BASS_MUD_GUARD] = false;
         }
 
         // [15] Purification Treble Clarity High-Shelf (+0..+12dB at 6.8kHz)
         if (localTrebleClarity >= 0.1f && CLARITY_HIGH_SHELF_HZ < sr * 0.46f) {
-            computeHighShelfFilter(IDX_TREBLE_CLARITY, sr, CLARITY_HIGH_SHELF_HZ, 0.78f, localTrebleClarity);
-            filterActive[IDX_TREBLE_CLARITY] = true;
+            computeHighShelfFilter(s, IDX_TREBLE_CLARITY, sr, CLARITY_HIGH_SHELF_HZ, 0.78f, localTrebleClarity);
+            s.filterActive[IDX_TREBLE_CLARITY] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_TREBLE_CLARITY] = false;
+            s.filterActive[IDX_TREBLE_CLARITY] = false;
         }
 
         // [16] DJ Dual-Filter Sweep (-100 LPF .. 0 Flat .. +100 HPF)
@@ -2324,149 +2638,149 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             float amt = Math.min(1f, (-localDjFilter - 3) / 97f);
             float cutoff = (float) (18000.0 * Math.pow(140.0 / 18000.0, amt));
             cutoff = Math.min(sr * 0.46f, Math.max(120f, cutoff));
-            computeLowPassFilter(IDX_DJ_FILTER, sr, cutoff, 1.55f);
-            filterActive[IDX_DJ_FILTER] = true;
+            computeLowPassFilter(s, IDX_DJ_FILTER, sr, cutoff, 1.55f);
+            s.filterActive[IDX_DJ_FILTER] = true;
             anyFilter = true;
         } else if (localDjFilter > 3) {
             float amt = Math.min(1f, (localDjFilter - 3) / 97f);
             float cutoff = (float) (32.0 * Math.pow(6200.0 / 32.0, amt));
             cutoff = Math.min(sr * 0.42f, Math.max(30f, cutoff));
-            computeHighPassFilter(IDX_DJ_FILTER, sr, cutoff, 1.55f);
-            filterActive[IDX_DJ_FILTER] = true;
+            computeHighPassFilter(s, IDX_DJ_FILTER, sr, cutoff, 1.55f);
+            s.filterActive[IDX_DJ_FILTER] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_DJ_FILTER] = false;
+            s.filterActive[IDX_DJ_FILTER] = false;
         }
 
         // [17] Analog Tape Warmth gentle high-frequency rolloff
         if (localTubeOn && localTapeWarmth > 4 && 8500f < sr * 0.46f) {
-            computeHighShelfFilter(IDX_TAPE_WARMTH, sr, 8500f, 0.65f, -4.5f * (localTapeWarmth / 100f));
-            filterActive[IDX_TAPE_WARMTH] = true;
+            computeHighShelfFilter(s, IDX_TAPE_WARMTH, sr, 8500f, 0.65f, -4.5f * (localTapeWarmth / 100f));
+            s.filterActive[IDX_TAPE_WARMTH] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_TAPE_WARMTH] = false;
+            s.filterActive[IDX_TAPE_WARMTH] = false;
         }
 
         // [18..19] Performance Pad Mode Filters
         if (localPadMode == PAD_BASS_KILL) {
-            computeHighPassFilter(IDX_PAD_A, sr, Math.min(sr * 0.35f, 185f), 0.85f);
-            filterActive[IDX_PAD_A] = true;
-            filterActive[IDX_PAD_B] = false;
+            computeHighPassFilter(s, IDX_PAD_A, sr, Math.min(sr * 0.35f, 185f), 0.85f);
+            s.filterActive[IDX_PAD_A] = true;
+            s.filterActive[IDX_PAD_B] = false;
             anyFilter = true;
         } else if (localPadMode == PAD_VOCAL_FOCUS) {
-            computePeakingFilter(IDX_PAD_A, sr, Math.min(sr * 0.4f, 2400f), 0.9f, 5.0f);
-            filterActive[IDX_PAD_A] = true;
-            filterActive[IDX_PAD_B] = false;
+            computePeakingFilter(s, IDX_PAD_A, sr, Math.min(sr * 0.4f, 2400f), 0.9f, 5.0f);
+            s.filterActive[IDX_PAD_A] = true;
+            s.filterActive[IDX_PAD_B] = false;
             anyFilter = true;
         } else if (localPadMode == PAD_LOFI_RADIO) {
-            computeHighPassFilter(IDX_PAD_A, sr, Math.min(sr * 0.35f, 360f), 0.8f);
-            computeLowPassFilter(IDX_PAD_B, sr, Math.min(sr * 0.44f, 3600f), 0.9f);
-            filterActive[IDX_PAD_A] = true;
-            filterActive[IDX_PAD_B] = true;
+            computeHighPassFilter(s, IDX_PAD_A, sr, Math.min(sr * 0.35f, 360f), 0.8f);
+            computeLowPassFilter(s, IDX_PAD_B, sr, Math.min(sr * 0.44f, 3600f), 0.9f);
+            s.filterActive[IDX_PAD_A] = true;
+            s.filterActive[IDX_PAD_B] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_PAD_A] = false;
-            filterActive[IDX_PAD_B] = false;
+            s.filterActive[IDX_PAD_A] = false;
+            s.filterActive[IDX_PAD_B] = false;
         }
 
         // [20..22] Harman Target Calibration Curve (+3.8dB sub-shelf @ 90Hz, -1.0dB 350Hz box cleanup, +2.4dB 3kHz presence)
         if (localHarman && 3200f < sr * 0.45f) {
-            computeLowShelfFilter(IDX_HARMAN_LOW, sr, 90f, 0.82f, 3.8f);
-            computePeakingFilter(IDX_HARMAN_MID, sr, 350f, 1.1f, -1.0f);
-            computePeakingFilter(IDX_HARMAN_HIGH, sr, 3000f, 0.85f, 2.4f);
-            filterActive[IDX_HARMAN_LOW] = true;
-            filterActive[IDX_HARMAN_MID] = true;
-            filterActive[IDX_HARMAN_HIGH] = true;
+            computeLowShelfFilter(s, IDX_HARMAN_LOW, sr, 90f, 0.82f, 3.8f);
+            computePeakingFilter(s, IDX_HARMAN_MID, sr, 350f, 1.1f, -1.0f);
+            computePeakingFilter(s, IDX_HARMAN_HIGH, sr, 3000f, 0.85f, 2.4f);
+            s.filterActive[IDX_HARMAN_LOW] = true;
+            s.filterActive[IDX_HARMAN_MID] = true;
+            s.filterActive[IDX_HARMAN_HIGH] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_HARMAN_LOW] = false;
-            filterActive[IDX_HARMAN_MID] = false;
-            filterActive[IDX_HARMAN_HIGH] = false;
+            s.filterActive[IDX_HARMAN_LOW] = false;
+            s.filterActive[IDX_HARMAN_MID] = false;
+            s.filterActive[IDX_HARMAN_HIGH] = false;
         }
 
         // [23..24] 4K Ultra-HD Audio Purifier: clean 300Hz boxiness scoop + 8.6kHz crystal air shelf (lifts old/low-bitrate MP3s cleanly)
         if (local4k && 8600f < sr * 0.46f) {
-            computePeakingFilter(IDX_4K_BOX_CLEAN, sr, 300f, 1.15f, localSpeaker ? -1.8f : -1.35f);
-            computeHighShelfFilter(IDX_4K_AIR_SHELF, sr, 8600f, 0.70f, localSpeaker ? 2.0f : 2.6f);
-            filterActive[IDX_4K_BOX_CLEAN] = true;
-            filterActive[IDX_4K_AIR_SHELF] = true;
+            computePeakingFilter(s, IDX_4K_BOX_CLEAN, sr, 300f, 1.15f, localSpeaker ? -1.8f : -1.35f);
+            computeHighShelfFilter(s, IDX_4K_AIR_SHELF, sr, 8600f, 0.70f, localSpeaker ? 2.0f : 2.6f);
+            s.filterActive[IDX_4K_BOX_CLEAN] = true;
+            s.filterActive[IDX_4K_AIR_SHELF] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_4K_BOX_CLEAN] = false;
-            filterActive[IDX_4K_AIR_SHELF] = false;
+            s.filterActive[IDX_4K_BOX_CLEAN] = false;
+            s.filterActive[IDX_4K_AIR_SHELF] = false;
         }
 
         // [25..26] Night Whisper Fletcher-Munson Contour (+4.2dB @ 62Hz + +2.8dB @ 8.2kHz)
         if (localNightWhisper && 8200f < sr * 0.46f) {
-            computeLowShelfFilter(IDX_NIGHT_LOW, sr, 62f, 0.76f, 4.2f);
-            computeHighShelfFilter(IDX_NIGHT_HIGH, sr, 8200f, 0.74f, 2.8f);
-            filterActive[IDX_NIGHT_LOW] = true;
-            filterActive[IDX_NIGHT_HIGH] = true;
+            computeLowShelfFilter(s, IDX_NIGHT_LOW, sr, 62f, 0.76f, 4.2f);
+            computeHighShelfFilter(s, IDX_NIGHT_HIGH, sr, 8200f, 0.74f, 2.8f);
+            s.filterActive[IDX_NIGHT_LOW] = true;
+            s.filterActive[IDX_NIGHT_HIGH] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_NIGHT_LOW] = false;
-            filterActive[IDX_NIGHT_HIGH] = false;
+            s.filterActive[IDX_NIGHT_LOW] = false;
+            s.filterActive[IDX_NIGHT_HIGH] = false;
         }
 
         // [27] Ambient Noise Adaptive Clarity (+0..+5.5dB @ 2.7kHz presence band)
         if (localAmbientClarity > 3 && 2700f < sr * 0.45f) {
             float clarityDb = 5.5f * (localAmbientClarity / 100.0f);
-            computePeakingFilter(IDX_AMBIENT_CLARITY, sr, 2700f, 1.05f, clarityDb);
-            filterActive[IDX_AMBIENT_CLARITY] = true;
+            computePeakingFilter(s, IDX_AMBIENT_CLARITY, sr, 2700f, 1.05f, clarityDb);
+            s.filterActive[IDX_AMBIENT_CLARITY] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_AMBIENT_CLARITY] = false;
+            s.filterActive[IDX_AMBIENT_CLARITY] = false;
         }
 
         // [28] Beat-Synced DJ Crossfade High-Pass Sweep (32Hz..2100Hz smooth sweep-out)
         if (localXfadeSweep > 0.02f) {
             float cutoff = (float) (32.0 * Math.pow(2100.0 / 32.0, localXfadeSweep));
             cutoff = Math.min(sr * 0.42f, Math.max(30f, cutoff));
-            computeHighPassFilter(IDX_XFADE_HPF, sr, cutoff, 1.05f);
-            filterActive[IDX_XFADE_HPF] = true;
+            computeHighPassFilter(s, IDX_XFADE_HPF, sr, cutoff, 1.05f);
+            s.filterActive[IDX_XFADE_HPF] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_XFADE_HPF] = false;
+            s.filterActive[IDX_XFADE_HPF] = false;
         }
 
         // [30..31] ISO 226 Equal-Loudness Contour Compensation (adapts low/air tilt to output volume scale)
         if (localIsoLoud && localVolScale < 0.88f && 9200f < sr * 0.46f) {
             float amt = Math.max(0f, Math.min(1f, (0.88f - localVolScale) / 0.72f));
-            computeLowShelfFilter(IDX_ISO_LOW, sr, 75f, 0.78f, amt * 4.8f);
-            computeHighShelfFilter(IDX_ISO_HIGH, sr, 9200f, 0.75f, amt * 2.4f);
-            filterActive[IDX_ISO_LOW] = true;
-            filterActive[IDX_ISO_HIGH] = true;
+            computeLowShelfFilter(s, IDX_ISO_LOW, sr, 75f, 0.78f, amt * 4.8f);
+            computeHighShelfFilter(s, IDX_ISO_HIGH, sr, 9200f, 0.75f, amt * 2.4f);
+            s.filterActive[IDX_ISO_LOW] = true;
+            s.filterActive[IDX_ISO_HIGH] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_ISO_LOW] = false;
-            filterActive[IDX_ISO_HIGH] = false;
+            s.filterActive[IDX_ISO_LOW] = false;
+            s.filterActive[IDX_ISO_HIGH] = false;
         }
 
         // [32..33] Spectral Harshness Auto-Notch (~3.25kHz) & Ear Fatigue Guard (~5.8kHz)
         if (localSpectralNotch && 3250f < sr * 0.45f) {
-            computePeakingFilter(IDX_HARSH_NOTCH, sr, 3250f, 2.2f, -2.2f);
-            filterActive[IDX_HARSH_NOTCH] = true;
+            computePeakingFilter(s, IDX_HARSH_NOTCH, sr, 3250f, 2.2f, -2.2f);
+            s.filterActive[IDX_HARSH_NOTCH] = true;
             anyFilter = true;
         } else {
-            filterActive[IDX_HARSH_NOTCH] = false;
+            s.filterActive[IDX_HARSH_NOTCH] = false;
         }
         if (localFatigueGuard && 5800f < sr * 0.46f) {
-            computeHighShelfFilter(IDX_FATIGUE_SHELF, sr, 5800f, 0.72f, -1.6f);
-            filterActive[IDX_FATIGUE_SHELF] = true;
-            liveFatigueGuardAttenDb = -1.6f;
+            computeHighShelfFilter(s, IDX_FATIGUE_SHELF, sr, 5800f, 0.72f, -1.6f);
+            s.filterActive[IDX_FATIGUE_SHELF] = true;
+            s.liveFatigueGuardAttenDb = -1.6f;
             anyFilter = true;
         } else {
-            filterActive[IDX_FATIGUE_SHELF] = false;
-            liveFatigueGuardAttenDb = 0f;
+            s.filterActive[IDX_FATIGUE_SHELF] = false;
+            s.liveFatigueGuardAttenDb = 0f;
         }
 
         int compactCount = 0;
         for (int f = 0; f < FILTER_COUNT; f++) {
-            if (filterActive[f]) {
-                activeFilterIndices[compactCount++] = f;
+            if (s.filterActive[f]) {
+                s.activeFilterIndices[compactCount++] = f;
             }
         }
-        activeFilterCount = compactCount;
+        s.activeFilterCount = compactCount;
 
         // ---- Automatic gain staging -------------------------------------------
         // Measure the true peak magnitude response of the whole active biquad chain
@@ -2489,11 +2803,11 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                 double sin2W = 2.0 * sinW * cosW;
                 double totalDb = 0.0;
                 for (int a = 0; a < compactCount; a++) {
-                    int idx = activeFilterIndices[a];
-                    double numRe = b0[idx] + b1[idx] * cosW + b2[idx] * cos2W;
-                    double numIm = -(b1[idx] * sinW + b2[idx] * sin2W);
-                    double denRe = 1.0 + a1[idx] * cosW + a2[idx] * cos2W;
-                    double denIm = -(a1[idx] * sinW + a2[idx] * sin2W);
+                    int idx = s.activeFilterIndices[a];
+                    double numRe = s.b0[idx] + s.b1[idx] * cosW + s.b2[idx] * cos2W;
+                    double numIm = -(s.b1[idx] * sinW + s.b2[idx] * sin2W);
+                    double denRe = 1.0 + s.a1[idx] * cosW + s.a2[idx] * cos2W;
+                    double denIm = -(s.a1[idx] * sinW + s.a2[idx] * sin2W);
                     double magSq = (numRe * numRe + numIm * numIm)
                             / Math.max(1e-12, denRe * denRe + denIm * denIm);
                     totalDb += 10.0 * Math.log10(Math.max(1e-9, magSq));
@@ -2506,65 +2820,65 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         // counting it here double-compensated it (preamp cut it, makeup restored
         // a third, knob felt dead) while the limiter already bounds its peak.
         float postBoostDb = loudDb
-                + (stereoWidthMultiplier > 1f
-                        ? (float) (20.0 * Math.log10((1.0 + stereoWidthMultiplier) * 0.5)) : 0f)
-                + Math.max(0f, 20.0f * (float) Math.log10(Math.max(activeStemVoice,
-                        Math.max(activeStemInst, activeStemBass))))
-                + (activeTransientAttack > 0f ? activeTransientAttack * 3.8f : 0f)
-                + activeSubHarmonicAmount * 4.0f
-                + (activeMultiband ? activeMultibandDrive * 3.0f : 0f)
-                + (activeUltraHd4k ? 0.5f : 0f)
-                + (activeCrossfeed ? 1.0f : 0f)
-                + (activeReverb ? 1.0f : 0f)
-                + (padMakeupGain > 1f ? 20.0f * (float) Math.log10(padMakeupGain) : 0f);
+                + (s.stereoWidthMultiplier > 1f
+                        ? (float) (20.0 * Math.log10((1.0 + s.stereoWidthMultiplier) * 0.5)) : 0f)
+                + Math.max(0f, 20.0f * (float) Math.log10(Math.max(s.activeStemVoice,
+                        Math.max(s.activeStemInst, s.activeStemBass))))
+                + (s.activeTransientAttack > 0f ? s.activeTransientAttack * 3.8f : 0f)
+                + s.activeSubHarmonicAmount * 4.0f
+                + (s.activeMultiband ? s.activeMultibandDrive * 3.0f : 0f)
+                + (s.activeUltraHd4k ? 0.5f : 0f)
+                + (s.activeCrossfeed ? 1.0f : 0f)
+                + (s.activeReverb ? 1.0f : 0f)
+                + (s.padMakeupGain > 1f ? 20.0f * (float) Math.log10(s.padMakeupGain) : 0f);
         float predictedPeakDb = Math.min(40f, staticPeakDb + postBoostDb);
         float dynamicsAllowanceDb = Math.min(3.0f,
-                Math.max(0f, (activeCompRatio - 1.0f) * 0.6f)
-                        + (activeCompThreshDb < -18f ? 1.0f : 0f));
-        activePreCompDb = Math.max(0f, Math.min(34f, predictedPeakDb - dynamicsAllowanceDb));
+                Math.max(0f, (s.activeCompRatio - 1.0f) * 0.6f)
+                        + (s.activeCompThreshDb < -18f ? 1.0f : 0f));
+        s.activePreCompDb = Math.max(0f, Math.min(34f, predictedPeakDb - dynamicsAllowanceDb));
         // Restore most of the pre-compensation after dynamics; the look-ahead
         // limiter is the peak safety. Restoring only 32% (cap 5.5 dB) made
         // maximum-power settings quieter than bypass (net -11..-28 dB).
-        activeMakeupDb = Math.min(14.0f, activePreCompDb * 0.75f);
-        activeMakeupGain = (float) Math.pow(10.0, activeMakeupDb / 20.0);
-        preStageHeadroomGain *= (float) Math.pow(10.0, -activePreCompDb / 20.0);
+        s.activeMakeupDb = Math.min(14.0f, s.activePreCompDb * 0.75f);
+        s.activeMakeupGain = (float) Math.pow(10.0, s.activeMakeupDb / 20.0);
+        s.preStageHeadroomGain *= (float) Math.pow(10.0, -s.activePreCompDb / 20.0);
 
         // While DSP is engaged (not master bypass) the safety limiter is
-        // always in the final path (activeLimiterCeilingLinear < 0.99 below),
+        // always in the final path (s.activeLimiterCeilingLinear < 0.99 below),
         // even if every tone/dynamics stage above is off — so this is true
         // whenever not bypassed, and offload must never skip it.
-        anyDspActive = anyFilter
-                || activeSubHarmonicAmount > 0.01f
-                || activeBassMonoMaker
-                || Math.abs(activeTransientAttack) > 0.02f
-                || activeSpectralNotchGuard
-                || activeEarFatigueGuard
-                || Math.abs(stereoWidthMultiplier - 1.0f) > 0.01f
-                || Math.abs(preAmpGain - 1.0f) > 0.01f
-                || Math.abs(leftChannelLinearGain - 1.0f) > 0.005f
-                || Math.abs(rightChannelLinearGain - 1.0f) > 0.005f
-                || Math.abs(padMakeupGain - 1.0f) > 0.01f
-                || activeSpatial8d
-                || activeNoiseGate
-                || activeNoiseReduction
-                || activeUltraHd4k
-                || activeAntiCrackle
-                || activeAutoBalance
-                || activeNightWhisper
-                || activeStemMix
-                || activeCompRatio > 1.02f
-                || activeAutoGain
-                || activeTubeEnabled
-                || activeCrossfeed
-                || activeReverb
-                || activeMultiband
-                || activeDeEsser
-                || activeVocalRemover
-                || activeStutterDiv > 0
-                || activeLimiterCeilingLinear < 0.99f;
+        s.anyDspActive = anyFilter
+                || s.activeSubHarmonicAmount > 0.01f
+                || s.activeBassMonoMaker
+                || Math.abs(s.activeTransientAttack) > 0.02f
+                || s.activeSpectralNotchGuard
+                || s.activeEarFatigueGuard
+                || Math.abs(s.stereoWidthMultiplier - 1.0f) > 0.01f
+                || Math.abs(s.preAmpGain - 1.0f) > 0.01f
+                || Math.abs(s.leftChannelLinearGain - 1.0f) > 0.005f
+                || Math.abs(s.rightChannelLinearGain - 1.0f) > 0.005f
+                || Math.abs(s.padMakeupGain - 1.0f) > 0.01f
+                || s.activeSpatial8d
+                || s.activeNoiseGate
+                || s.activeNoiseReduction
+                || s.activeUltraHd4k
+                || s.activeAntiCrackle
+                || s.activeAutoBalance
+                || s.activeNightWhisper
+                || s.activeStemMix
+                || s.activeCompRatio > 1.02f
+                || s.activeAutoGain
+                || s.activeTubeEnabled
+                || s.activeCrossfeed
+                || s.activeReverb
+                || s.activeMultiband
+                || s.activeDeEsser
+                || s.activeVocalRemover
+                || s.activeStutterDiv > 0
+                || s.activeLimiterCeilingLinear < 0.99f;
     }
 
-    private void computePeakingFilter(int idx, int sr, float freqHz, float q, float gainDb) {
+    private void computePeakingFilter(CoeffState s, int idx, int sr, float freqHz, float q, float gainDb) {
         double aAmp = Math.pow(10.0, gainDb / 40.0);
         double w0 = 2.0 * Math.PI * freqHz / sr;
         double cosW0 = Math.cos(w0);
@@ -2578,10 +2892,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         double na1 = -2.0 * cosW0;
         double na2 = 1.0 - alpha / aAmp;
 
-        storeNormalizedBiquad(idx, nb0, nb1, nb2, na0, na1, na2);
+        storeNormalizedBiquad(s, idx, nb0, nb1, nb2, na0, na1, na2);
     }
 
-    private void computeLowShelfFilter(int idx, int sr, float freqHz, float slope, float gainDb) {
+    private void computeLowShelfFilter(CoeffState s, int idx, int sr, float freqHz, float slope, float gainDb) {
         double aAmp = Math.pow(10.0, gainDb / 40.0);
         double w0 = 2.0 * Math.PI * freqHz / sr;
         double cosW0 = Math.cos(w0);
@@ -2596,10 +2910,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         double na1 = -2.0 * ((aAmp - 1.0) + (aAmp + 1.0) * cosW0);
         double na2 = (aAmp + 1.0) + (aAmp - 1.0) * cosW0 - twoSqrtAAlpha;
 
-        storeNormalizedBiquad(idx, nb0, nb1, nb2, na0, na1, na2);
+        storeNormalizedBiquad(s, idx, nb0, nb1, nb2, na0, na1, na2);
     }
 
-    private void computeHighShelfFilter(int idx, int sr, float freqHz, float slope, float gainDb) {
+    private void computeHighShelfFilter(CoeffState s, int idx, int sr, float freqHz, float slope, float gainDb) {
         double aAmp = Math.pow(10.0, gainDb / 40.0);
         double w0 = 2.0 * Math.PI * freqHz / sr;
         double cosW0 = Math.cos(w0);
@@ -2614,10 +2928,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         double na1 = 2.0 * ((aAmp - 1.0) - (aAmp + 1.0) * cosW0);
         double na2 = (aAmp + 1.0) - (aAmp - 1.0) * cosW0 - twoSqrtAAlpha;
 
-        storeNormalizedBiquad(idx, nb0, nb1, nb2, na0, na1, na2);
+        storeNormalizedBiquad(s, idx, nb0, nb1, nb2, na0, na1, na2);
     }
 
-    private void computeHighPassFilter(int idx, int sr, float freqHz, float q) {
+    private void computeHighPassFilter(CoeffState s, int idx, int sr, float freqHz, float q) {
         double w0 = 2.0 * Math.PI * freqHz / sr;
         double cosW0 = Math.cos(w0);
         double sinW0 = Math.sin(w0);
@@ -2630,10 +2944,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         double na1 = -2.0 * cosW0;
         double na2 = 1.0 - alpha;
 
-        storeNormalizedBiquad(idx, nb0, nb1, nb2, na0, na1, na2);
+        storeNormalizedBiquad(s, idx, nb0, nb1, nb2, na0, na1, na2);
     }
 
-    private void computeLowPassFilter(int idx, int sr, float freqHz, float q) {
+    private void computeLowPassFilter(CoeffState s, int idx, int sr, float freqHz, float q) {
         double w0 = 2.0 * Math.PI * freqHz / sr;
         double cosW0 = Math.cos(w0);
         double sinW0 = Math.sin(w0);
@@ -2646,16 +2960,16 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         double na1 = -2.0 * cosW0;
         double na2 = 1.0 - alpha;
 
-        storeNormalizedBiquad(idx, nb0, nb1, nb2, na0, na1, na2);
+        storeNormalizedBiquad(s, idx, nb0, nb1, nb2, na0, na1, na2);
     }
 
-    private void storeNormalizedBiquad(int idx, double nb0, double nb1, double nb2, double na0, double na1, double na2) {
+    private void storeNormalizedBiquad(CoeffState s, int idx, double nb0, double nb1, double nb2, double na0, double na1, double na2) {
         double invA0 = 1.0 / na0;
-        b0[idx] = nb0 * invA0;
-        b1[idx] = nb1 * invA0;
-        b2[idx] = nb2 * invA0;
-        a1[idx] = na1 * invA0;
-        a2[idx] = na2 * invA0;
+        s.b0[idx] = nb0 * invA0;
+        s.b1[idx] = nb1 * invA0;
+        s.b2[idx] = nb2 * invA0;
+        s.a1[idx] = na1 * invA0;
+        s.a2[idx] = na2 * invA0;
     }
 
     private static int bytesPerSampleFor(int encoding) {
@@ -2747,7 +3061,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         int remaining = inputBuffer.remaining();
         if (remaining <= 0) return;
 
-        rebuildCoefficientsIfNeeded();
+        applyPendingCoefficients();
 
         ByteBuffer out = replaceOutputBuffer(remaining);
         if (!anyDspActive) {

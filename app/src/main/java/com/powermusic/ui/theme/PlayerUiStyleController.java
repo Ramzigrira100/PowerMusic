@@ -2,6 +2,7 @@ package com.powermusic.ui.theme;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -12,6 +13,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.View;
@@ -56,6 +59,10 @@ import com.powermusic.util.TimeFormatter;
 import com.google.android.material.imageview.ShapeableImageView;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class PlayerUiStyleController {
 
@@ -101,6 +108,20 @@ public class PlayerUiStyleController {
     private View skinWallpaperScrim;
     private UiStyleMode lastWallpaperMode;
     private Bitmap wallpaperBitmap;
+    /**
+     * Wallpaper JPEG decode runs here, never on the UI thread (a
+     * 720x1280 decode on every style switch used to jank the switch
+     * animation). Single thread serializes decodes; the generation
+     * counter makes rapid A->B->A switches safe: superseded tasks skip
+     * their decode entirely, and a bitmap that finishes after a newer
+     * switch (or after {@link #shutdown()}) is recycled, never shown.
+     * The previous wallpaper simply stays visible until the new one is
+     * ready, so the appearance is unchanged apart from no freeze.
+     */
+    private volatile ExecutorService wallpaperExecutor;
+    private final Object wallpaperExecutorLock = new Object();
+    private final AtomicInteger wallpaperGeneration = new AtomicInteger(0);
+    private final Handler wallpaperMainHandler = new Handler(Looper.getMainLooper());
     private View headerRackPlate;
     private View meterRackPlate;
     private View heroPlayerCard;
@@ -2122,42 +2143,107 @@ public class PlayerUiStyleController {
     }
 
     /**
-     * Decodes the wallpaper at display size instead of full size.
-     * The bg_wall_* images live in drawable-nodpi, so the decoder no
-     * longer density-scales a 720x1280 JPEG up to e.g. 2160x3840
-     * (~33 MB) on xxhdpi screens; inSampleSize additionally caps the
-     * bitmap near the real display size on smaller screens.
+     * Decodes the wallpaper at display size instead of full size, on a
+     * background thread. The bg_wall_* images live in drawable-nodpi,
+     * so the decoder no longer density-scales a 720x1280 JPEG up to
+     * e.g. 2160x3840 (~33 MB) on xxhdpi screens; inSampleSize
+     * additionally caps the bitmap near the real display size on
+     * smaller screens. Sampling math is unchanged from the old
+     * UI-thread decode; only the thread and the stale-result guard
+     * are new.
      */
     private void setWallpaperImage(int wallRes) {
+        final int generation = wallpaperGeneration.incrementAndGet();
+        // Capture everything the worker needs on the UI thread; decode
+        // against the application resources so the task itself never
+        // touches the activity.
+        final Resources resources = activity.getApplicationContext().getResources();
+        final int targetW = Math.max(1, resources.getDisplayMetrics().widthPixels);
+        final int targetH = Math.max(1, resources.getDisplayMetrics().heightPixels);
         try {
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeResource(activity.getResources(), wallRes, bounds);
-            int targetW = Math.max(1, activity.getResources().getDisplayMetrics().widthPixels);
-            int targetH = Math.max(1, activity.getResources().getDisplayMetrics().heightPixels);
-            int sample = 1;
-            while (bounds.outWidth / (sample * 2) >= targetW
-                    && bounds.outHeight / (sample * 2) >= targetH) {
-                sample *= 2;
-            }
-            BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inSampleSize = sample;
-            opts.inScaled = false;
-            Bitmap decoded = BitmapFactory.decodeResource(
-                    activity.getResources(), wallRes, opts);
-            if (decoded != null) {
-                Bitmap previous = wallpaperBitmap;
-                wallpaperBitmap = decoded;
-                skinWallpaperBg.setImageBitmap(decoded);
-                if (previous != null && previous != decoded && !previous.isRecycled()) {
-                    previous.recycle();
+            ensureWallpaperExecutor().execute(() -> {
+                // Superseded before we even started: skip the decode.
+                if (wallpaperGeneration.get() != generation) return;
+                Bitmap decoded = null;
+                try {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeResource(resources, wallRes, bounds);
+                    int sample = 1;
+                    while (bounds.outWidth / (sample * 2) >= targetW
+                            && bounds.outHeight / (sample * 2) >= targetH) {
+                        sample *= 2;
+                    }
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inSampleSize = sample;
+                    opts.inScaled = false;
+                    decoded = BitmapFactory.decodeResource(resources, wallRes, opts);
+                } catch (Throwable ignored) {
+                    decoded = null; // fall through to the plain resource path
                 }
-                return;
-            }
-        } catch (Throwable ignored) {
-            // fall through to the plain resource path
+                final Bitmap result = decoded;
+                wallpaperMainHandler.post(() -> applyWallpaperResult(generation, wallRes, result));
+            });
+        } catch (RejectedExecutionException e) {
+            // Executor shut down concurrently (host destroying): keep
+            // the current wallpaper rather than decoding on the UI
+            // thread during teardown. CAS so a newer request that
+            // already superseded this one is not invalidated.
+            wallpaperGeneration.compareAndSet(generation, generation + 1);
         }
-        skinWallpaperBg.setImageResource(wallRes);
+    }
+
+    /** UI thread only. Applies a finished decode iff it is still the newest request. */
+    private void applyWallpaperResult(int generation, int wallRes, @Nullable Bitmap decoded) {
+        if (wallpaperGeneration.get() != generation || skinWallpaperBg == null) {
+            // A newer switch (or shutdown) won: never show or leak it.
+            if (decoded != null && !decoded.isRecycled()) decoded.recycle();
+            return;
+        }
+        if (decoded == null) {
+            skinWallpaperBg.setImageResource(wallRes);
+            return;
+        }
+        Bitmap previous = wallpaperBitmap;
+        wallpaperBitmap = decoded;
+        skinWallpaperBg.setImageBitmap(decoded);
+        if (previous != null && previous != decoded && !previous.isRecycled()) {
+            previous.recycle();
+        }
+    }
+
+    private ExecutorService ensureWallpaperExecutor() {
+        ExecutorService executor = wallpaperExecutor;
+        if (executor != null && !executor.isShutdown()) return executor;
+        synchronized (wallpaperExecutorLock) {
+            executor = wallpaperExecutor;
+            if (executor == null || executor.isShutdown()) {
+                executor = Executors.newSingleThreadExecutor(runnable -> {
+                    Thread thread = new Thread(runnable, "skin-wallpaper-decode");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+                wallpaperExecutor = executor;
+            }
+            return executor;
+        }
+    }
+
+    /**
+     * Drops any pending wallpaper decode and stops its thread. Call
+     * from the host activity's onDestroy. The currently displayed
+     * bitmap is deliberately not recycled here (the view may still
+     * draw it during teardown); it is reclaimed with the activity.
+     * Safe to call repeatedly; a later style switch recreates the
+     * executor, so reuse cannot break.
+     */
+    public void shutdown() {
+        wallpaperGeneration.incrementAndGet();
+        synchronized (wallpaperExecutorLock) {
+            ExecutorService executor = wallpaperExecutor;
+            wallpaperExecutor = null;
+            if (executor != null) executor.shutdownNow();
+        }
     }
 
     private void applyHeaderNeonGradient(@Nullable TextView tv) {
@@ -2528,6 +2614,8 @@ public class PlayerUiStyleController {
         // readout is the true stereo-RMS VU (rmsDbfsShort + 18), never
         // max(L,R) copied as a fake master.
         if (retroDigitalMeter != null && currentMode == UiStyleMode.RETRO_VINYL) {
+            retroDigitalMeter.setMetricsEstimated(
+                    fxEngine != null && fxEngine.isLatestMetricsEstimated());
             retroDigitalMeter.updateDigitalTelemetry(
                     leftLevel, rightLevel, bassEnergy, masterVuDb, bassDb, clipActive);
         }
@@ -2607,10 +2695,15 @@ public class PlayerUiStyleController {
         // VU ballistics/calibration already unified in the tap; signalActive
         // is the real digital signal (pre-volume), not the volume knob.
         if (nwv2Emblem3d != null) nwv2Emblem3d.setBassEnergy(bassEnergy);
-        if (nwv2VuL != null) nwv2VuL.updateVuMetrics(leftVuDb, leftVuPeakHoldDb, realClip, signalActive);
-        if (nwv2VuR != null) nwv2VuR.updateVuMetrics(rightVuDb, rightVuPeakHoldDb, realClip, signalActive);
-        if (nwv2VuMaster != null) nwv2VuMaster.updateVuMetrics(masterVuDb, realClip, signalActive);
-        if (nwv2VuBass != null) nwv2VuBass.updateVuMetrics(bassDb, realClip, signalActive);
+        boolean metricsEst = fxEngine != null && fxEngine.isLatestMetricsEstimated();
+        if (nwv2VuL != null) { nwv2VuL.setMetricsEstimated(metricsEst); nwv2VuL.updateVuMetrics(leftVuDb, leftVuPeakHoldDb, realClip, signalActive); }
+        if (nwv2VuR != null) { nwv2VuR.setMetricsEstimated(metricsEst); nwv2VuR.updateVuMetrics(rightVuDb, rightVuPeakHoldDb, realClip, signalActive); }
+        if (nwv2VuMaster != null) { nwv2VuMaster.setMetricsEstimated(metricsEst); nwv2VuMaster.updateVuMetrics(masterVuDb, realClip, signalActive); }
+        if (nwv2VuBass != null) { nwv2VuBass.setMetricsEstimated(metricsEst); nwv2VuBass.updateVuMetrics(bassDb, realClip, signalActive); }
+        if (nwv2BassWarnSpectrum != null) nwv2BassWarnSpectrum.setMetricsEstimated(metricsEst);
+        if (nwv2BassWarnSmart != null) nwv2BassWarnSmart.setMetricsEstimated(metricsEst);
+        if (nwv2BassLedStrip != null) nwv2BassLedStrip.setMetricsEstimated(metricsEst);
+        if (nwv2BassWarnEq != null) nwv2BassWarnEq.setMetricsEstimated(metricsEst);
 
         if (nwv2VuSessionInfo != null && fxEngine != null) {
             int sr = fxEngine.getLatestSampleRateHz();
@@ -2618,6 +2711,7 @@ public class PlayerUiStyleController {
             // Rebuild only when a displayed tenth actually changes (no
             // per-frame String.format allocation at 60 fps).
             long key = sr * 100000000L + bd * 1000000L
+                    + (fxEngine.isLatestMetricsEstimated() ? 1L << 40 : 0L)
                     + Math.round(liveLimiterGrDb * 10f) * 10000L
                     + Math.round((liveLimiterCeilingDb + 30f) * 10f) * 100L
                     + Math.round((liveGainRequestedDb + 30f) * 10f);
@@ -2625,14 +2719,20 @@ public class PlayerUiStyleController {
                     + Math.round(liveGainHeldBackDb * 10f);
             if (key != lastVuSessionKey) {
                 lastVuSessionKey = key;
-                String khz = (sr % 1000 == 0)
+                // sr/bd are the decoded PCM format at the tap, not the
+                // source file's stored rate/depth: label PCM, "--" unknown.
+                String khz = sr <= 0 ? "--kHz"
+                        : (sr % 1000 == 0)
                         ? String.format(Locale.US, "%dkHz", sr / 1000)
                         : String.format(Locale.US, "%.1fkHz", sr / 1000f);
-                // Honest limiter readout: GR (smooth, delay-aligned),
-                // effective ceiling, Gain requested -> effective (held).
+                String bdStr = bd > 0 ? bd + "bit" : "--bit";
+                // GR Σ = summed protection reduction (sub + broadband),
+                // not limiter-only and not the output level drop.
                 lastVuSessionText = String.format(Locale.US,
-                        "NEONWAVE • %s / %dbit • GR %.1fdB • CEIL %.1fdBTP • GAIN %+.1f→%+.1fdB (held %.1f)",
-                        khz, bd, liveLimiterGrDb, liveLimiterCeilingDb,
+                        fxEngine.isLatestMetricsEstimated()
+                                ? "NEONWAVE • PCM %s / %s • GR Σ %.1fdB • CEIL %.1fdBTP • GAIN %+.1f→%+.1fdB (held %.1f) • VU/BASS EST"
+                                : "NEONWAVE • PCM %s / %s • GR Σ %.1fdB • CEIL %.1fdBTP • GAIN %+.1f→%+.1fdB (held %.1f)",
+                        khz, bdStr, liveLimiterGrDb, liveLimiterCeilingDb,
                         liveGainRequestedDb, liveGainEffectiveDb, liveGainHeldBackDb);
                 nwv2VuSessionInfo.setText(lastVuSessionText);
             }
@@ -3072,9 +3172,11 @@ public class PlayerUiStyleController {
         }
         if (amberReadoutBass != null) {
             int bp = Math.max(0, Math.min(100, fxEngine.getLatestBassPowerPercent()));
-            if (bp != lastAmberBassKey) {
-                lastAmberBassKey = bp;
-                amberReadoutBass.setText(String.valueOf(bp));
+            boolean bassEst = fxEngine.isLatestMetricsEstimated();
+            int bassKey = bp + (bassEst ? 1000 : 0);
+            if (bassKey != lastAmberBassKey) {
+                lastAmberBassKey = bassKey;
+                amberReadoutBass.setText(bassEst ? bp + " EST" : String.valueOf(bp));
             }
         }
         if (amberReadoutSpl != null) {

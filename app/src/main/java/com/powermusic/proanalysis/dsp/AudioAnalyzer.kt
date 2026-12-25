@@ -145,10 +145,29 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
         }
     }.asCoroutineDispatcher()
 
-    private var dspDispatcher = newDspDispatcher()
-    private var scope = CoroutineScope(SupervisorJob() + dspDispatcher)
-    private var workerJob: Job? = null
+    @Volatile private var dspDispatcher = newDspDispatcher()
+    @Volatile private var scope = CoroutineScope(SupervisorJob() + dspDispatcher)
+    @Volatile private var workerJob: Job? = null
     private val released = AtomicBoolean(false)
+    /**
+     * Serializes the whole ensureStarted/release transition (dispatcher,
+     * scope, worker, Bluetooth proxy). The previous CAS-only version
+     * let release() interleave *inside* ensureStarted(): it could close
+     * the old dispatcher while ensureStarted went on to start a worker
+     * with released==true, so the next ensureStarted created a second
+     * dispatcher+worker and two workers mutated DSP state at once; or
+     * cancel the new scope before the worker launched, losing the start.
+     * Lock order: AudioFxEngine's monitor -> lifecycleLock (its
+     * getProAudioAnalyzer/shutdown call in here); nothing inside this
+     * lock calls back into AudioFxEngine (addCollector refreshes the
+     * tap only after ensureStarted returns), and cancel/close below are
+     * non-blocking, so no inversion or stall is possible. The worker
+     * loop only ever takes this lock briefly via the Bluetooth
+     * re-init path, never while holding another lock.
+     */
+    private val lifecycleLock = Any()
+    /** Bumped on every start/stop; stale Bluetooth callbacks check it. */
+    private var lifecycleGeneration = 0L
     /** Serializes the ring producers (PCM tap, Visualizer fallback, legacy processor). */
     private val ringProducerLock = Any()
 
@@ -215,6 +234,7 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
 
     // Bluetooth A2DP proxy for real codec + bitrate inspection.
     // The proxy is held once and closed in release(); it is not re-requested per poll.
+    @Volatile private var cachedBtDeviceName: String? = null // actual device name or null; never a profile name
     @Volatile private var cachedBtCodec: String? = null
     @Volatile private var cachedBtBitrateKbps: Int? = null
     @Volatile private var cachedBtSampleRateHz: Int? = null
@@ -409,15 +429,23 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
     }
 
     /**
-     * Restarts the worker/Bluetooth monitor after [release]; safe to call repeatedly.
-     * CAS-based (no monitor) to avoid lock-order inversion with AudioFxEngine's lock.
+     * Restarts the worker/Bluetooth monitor after [release]; safe to
+     * call repeatedly and concurrently with [release]: the whole
+     * transition is atomic under [lifecycleLock], so callers either
+     * observe the fully started state or the fully released state,
+     * never a half-started worker. See the lock-order note on
+     * [lifecycleLock].
      */
     fun ensureStarted() {
-        if (!released.compareAndSet(true, false)) return
-        dspDispatcher = newDspDispatcher()
-        scope = CoroutineScope(SupervisorJob() + dspDispatcher)
-        initBluetoothCodecMonitor()
-        startWorkerLoop()
+        synchronized(lifecycleLock) {
+            if (!released.get()) return
+            released.set(false)
+            lifecycleGeneration++
+            dspDispatcher = newDspDispatcher()
+            scope = CoroutineScope(SupervisorJob() + dspDispatcher)
+            initBluetoothCodecMonitor()
+            startWorkerLoop()
+        }
     }
 
     fun addCollector() {
@@ -592,20 +620,29 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
     }
 
     fun release() {
-        if (!released.compareAndSet(false, true)) return
-        workerJob?.cancel()
-        workerJob = null
-        scope.coroutineContext[Job]?.cancel()
-        try {
-            dspDispatcher.close()
-        } catch (_: Throwable) {
-            // Executor already shut down.
+        synchronized(lifecycleLock) {
+            if (released.get()) return
+            // Mark first, still under the lock: a Bluetooth callback
+            // racing us either already installed its proxy (closed
+            // below) or observes released/generation afterwards and
+            // closes its own proxy instead of leaking it.
+            released.set(true)
+            lifecycleGeneration++
+            workerJob?.cancel()
+            workerJob = null
+            scope.coroutineContext[Job]?.cancel()
+            try {
+                dspDispatcher.close()
+            } catch (_: Throwable) {
+                // Executor already shut down.
+            }
+            closeBluetoothProxy()
         }
-        closeBluetoothProxy()
     }
 
     /** Clears every cached Bluetooth codec fact; unknown is shown as unknown. */
     private fun clearCachedBluetoothCodec() {
+        cachedBtDeviceName = null
         cachedBtCodec = null
         cachedBtBitrateKbps = null
         cachedBtSampleRateHz = null
@@ -613,6 +650,7 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
         cachedBtBitsPerSample = null
     }
 
+    /** Caller must hold [lifecycleLock] (synchronized is reentrant). */
     private fun closeBluetoothProxy() {
         val adapter = btAdapter
         val proxy = btProxy
@@ -1166,7 +1204,16 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
             silentAccumulatorSec = 0f
         }
 
-        // Stereo spatial RMS, width & L/R binaural azimuth
+        // Stereo spatial ratio, width & L/R binaural angles: EST model only.
+        // No HRTF/ITD/ILD measurement exists here; degrees are mapped from
+        // correlation + side ratio + L/R skew and must be labelled EST.
+        // Silence clears them instead of holding invented angles.
+        if (rmsDb < -65f) {
+            lastSpatialRms = null
+            lastSpatialWidthDeg = null
+            lastBinauralLeftDeg = null
+            lastBinauralRightDeg = null
+        } else {
         val corr = lastPhaseCorr ?: 1f
         val spatialRatio = (sideRms / max(1e-5f, midRms + sideRms)) * 1.48f
         val smoothedSpatial = lastSpatialRms?.let { it * 0.72f + spatialRatio * 0.28f } ?: spatialRatio
@@ -1180,6 +1227,7 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
         val spread = (lastSpatialRms ?: 0.5f) * 42f
         lastBinauralLeftDeg = (-22f - spread + lrSkew * 24f).roundToInt().coerceIn(-85, -10)
         lastBinauralRightDeg = (20f + spread * 0.85f + lrSkew * 24f).roundToInt().coerceIn(10, 85)
+        }
 
         if (!unifiedFftActive) {
             val bassRms = sqrt(subBlockBassSqSum / n).toFloat()
@@ -1210,7 +1258,7 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
     }
 
     /**
-     * Continuous 60 fps (16 ms) update for Speaker/Inkax-T03 Bass Excursion & Thermal/Fatigue state.
+     * Continuous 60 fps (16 ms) update for Bass Excursion & Thermal/Fatigue EST state (any output device).
      */
     private fun updateThermalAndExcursion60fps(now: Long) {
         val dtSec = if (lastThermalExcursionTickMs > 0L) {
@@ -1826,6 +1874,9 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
         return null
     }
 
+    /** Actual connected Bluetooth device name, or null when unknown/not permitted. */
+    fun bluetoothDeviceName(): String? = cachedBtDeviceName
+
     /** Negotiated Bluetooth codec name, or null when unknown/not Bluetooth. */
     fun bluetoothCodecName(): String? = cachedBtCodec
 
@@ -1846,33 +1897,50 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
 
     @Suppress("DEPRECATION")
     private fun initBluetoothCodecMonitor() {
-        if (btProxy != null || !hasBluetoothConnectPermission()) return
-        try {
-            val btMgr = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-            val adapter = btMgr?.adapter ?: BluetoothAdapter.getDefaultAdapter() ?: return
-            btAdapter = adapter
-            adapter.getProfileProxy(appContext, object : BluetoothProfile.ServiceListener {
-                override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                    if (released.get()) {
-                        try {
-                            adapter.closeProfileProxy(BluetoothProfile.A2DP, proxy)
-                        } catch (_: Throwable) {
+        // Under lifecycleLock so the proxy install/close below cannot
+        // interleave with release()/ensureStarted(). Reentrant when
+        // called from ensureStarted; the worker's re-init path takes
+        // the lock only for this brief check/request.
+        synchronized(lifecycleLock) {
+            if (released.get() || btProxy != null || !hasBluetoothConnectPermission()) return
+            val generation = lifecycleGeneration
+            try {
+                val btMgr = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                val adapter = btMgr?.adapter ?: BluetoothAdapter.getDefaultAdapter() ?: return
+                btAdapter = adapter
+                adapter.getProfileProxy(appContext, object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                        synchronized(lifecycleLock) {
+                            if (released.get() || generation != lifecycleGeneration) {
+                                // Released (or restarted) while connecting:
+                                // close this proxy instead of leaking it or
+                                // overwriting the new generation's proxy.
+                                try {
+                                    adapter.closeProfileProxy(BluetoothProfile.A2DP, proxy)
+                                } catch (_: Throwable) {
+                                }
+                                return
+                            }
+                            btProxy = proxy
+                            btProxyConnected = true
+                            inspectA2dpCodec(proxy)
                         }
-                        return
                     }
-                    btProxy = proxy
-                    btProxyConnected = true
-                    inspectA2dpCodec(proxy)
-                }
 
-                override fun onServiceDisconnected(profile: Int) {
-                    btProxyConnected = false
-                    btProxy = null
-                    clearCachedBluetoothCodec()
-                }
-            }, BluetoothProfile.A2DP)
-        } catch (_: Throwable) {
-            // Gracefully ignore on devices/emulators without Bluetooth
+                    override fun onServiceDisconnected(profile: Int) {
+                        synchronized(lifecycleLock) {
+                            // A disconnect from a previous generation must
+                            // not clear the current generation's proxy.
+                            if (generation != lifecycleGeneration) return
+                            btProxyConnected = false
+                            btProxy = null
+                            clearCachedBluetoothCodec()
+                        }
+                    }
+                }, BluetoothProfile.A2DP)
+            } catch (_: Throwable) {
+                // Gracefully ignore on devices/emulators without Bluetooth
+            }
         }
     }
 
@@ -1917,6 +1985,18 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
             if (dev == null) {
                 clearCachedBluetoothCodec()
                 return
+            }
+            // Actual device name only (permission already checked above);
+            // null stays null so the UI falls back to generic "Bluetooth".
+            // Never substitute a tuning-profile name for the device.
+            cachedBtDeviceName = try {
+                // Reflective like getConnectedDevices above: avoids a
+                // direct BLUETOOTH_CONNECT-gated call site; permission
+                // was already checked and any SecurityException -> null.
+                val raw = (dev.javaClass.getMethod("getName").invoke(dev) as? String)?.trim()
+                if (raw.isNullOrEmpty()) null else raw
+            } catch (_: Throwable) {
+                null
             }
             // getCodecStatus(BluetoothDevice) is a hidden @SystemApi: look it
             // up by its DECLARED parameter type (not the runtime class, which
@@ -2007,6 +2087,10 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                     (Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
             } ?: return
+            if (cachedBtDeviceName == null && hasBluetoothConnectPermission()) {
+                val product = try { dev.productName?.toString()?.trim() } catch (_: Throwable) { null }
+                if (!product.isNullOrEmpty()) cachedBtDeviceName = product
+            }
             val families = dev.encodings.toList().mapNotNull { enc ->
                 when (enc) {
                     AudioFormat.ENCODING_AAC_LC, AudioFormat.ENCODING_AAC_HE_V1,
@@ -2092,6 +2176,7 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
                 outputSampleRateHz = readSystemOutputSampleRate(),
                 outputBitDepth = null,
                 outputRouteLabel = activeOutputRoute,
+                bluetoothDeviceName = cachedBtDeviceName,
                 bluetoothCodec = cachedBtCodec,
                 bluetoothBitrateKbps = cachedBtBitrateKbps,
                 bluetoothSampleRateHz = cachedBtSampleRateHz,
@@ -2327,6 +2412,7 @@ class AudioAnalyzer(context: Context) : AudioSpectrumTapProcessor.UnifiedTapList
             outputBitDepth = null,
             isResampling = resampling,
             outputRouteLabel = activeOutputRoute,
+            bluetoothDeviceName = cachedBtDeviceName,
             bluetoothCodec = cachedBtCodec,
             bluetoothBitrateKbps = cachedBtBitrateKbps,
             bluetoothSampleRateHz = cachedBtSampleRateHz,

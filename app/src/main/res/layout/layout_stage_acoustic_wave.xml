@@ -88,10 +88,10 @@
         android:background="@drawable/bg_acoustic_well"
         android:padding="2dp">
 
-        <com.powermusic.ui.views.AcousticWaveChamberView
+        <com.powermusic.ui.views.HeadphoneWaveView
             android:id="@+id/ac_wave_chamber"
             android:layout_width="match_parent"
-            android:layout_height="228dp" />
+            android:layout_height="182dp" />
     </FrameLayout>
 
     <!-- Real Acoustic Telemetry Strip (Dominant Hz / Note / Key / BPM / Phase Corr) -->

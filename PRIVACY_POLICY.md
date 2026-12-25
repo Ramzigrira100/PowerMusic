@@ -11,7 +11,7 @@ The app stores the following **locally on your device** so it can work: your set
 ## Permissions and why they are used
 
 - **Media audio access** — to find and play music files on your device.
-- **Microphone / record audio** — used by Android's Visualizer/audio analysis of the music being played; the app does not record, store, or transmit your voice or ambient audio.
+- **Microphone / record audio** — used by Android's Visualizer/audio analysis of the music being played. Separately, only when you tap "Measure Room Noise & Auto-Tune" (with microphone permission already granted and no music playing), the app captures about 700 ms of ambient sound through the microphone solely to compute its RMS level (dBFS) on-device and recommend a clarity setting; that captured audio is processed in memory only, is not saved to a file, and is not transmitted anywhere — only the resulting level and recommended percentage are used. The app does not otherwise record or store your voice or ambient audio.
 - **Bluetooth connect** — to detect the connected headset and its audio codec so the app can apply the correct True Peak ceiling and show the codec type.
 - **Notifications, foreground service, wake lock** — to keep playback running and show playback controls.
 - **Modify audio settings, vibrate** — audio routing/effects control and optional haptic bass feedback.
@@ -45,7 +45,7 @@ PowerMusic مشغّل موسيقى محلي على أندرويد مع قياس 
 ## الأذونات وسببها
 
 - **الوصول إلى الصوتيات** — للعثور على ملفات الموسيقى في جهازك وتشغيلها.
-- **الميكروفون/تسجيل الصوت** — لتحليل الصوت المُشغَّل عبر أدوات أندرويد؛ التطبيق لا يسجّل صوتك أو صوت محيطك ولا يحفظه ولا يرسله.
+- **الميكروفون/تسجيل الصوت** — لتحليل الصوت المُشغَّل عبر أدوات أندرويد. وبشكل منفصل، فقط عندما تضغط «قياس ضوضاء الغرفة وضبط الوضوح» (وإذن الميكروفون ممنوح أصلًا ولا موسيقى تُشغَّل)، يلتقط التطبيق نحو 700 مللي ثانية من صوت المحيط عبر الميكروفون لحساب مستواه RMS (dBFS) على الجهاز واقتراح إعداد وضوح؛ يُعالج هذا الصوت الملتقط في الذاكرة فقط، ولا يُحفظ في ملف ولا يُرسل إلى أي مكان — يُستخدم فقط المستوى الناتج والنسبة المقترحة. فيما عدا ذلك لا يسجّل التطبيق صوتك أو صوت محيطك ولا يحفظه.
 - **اتصال البلوتوث** — لاكتشاف السماعة المتصلة وترميزها الصوتي حتى يطبّق سقف True Peak الصحيح ويعرض نوع الترميز.
 - **الإشعارات وخدمة المقدمة وقفل الاستيقاظ** — لاستمرار التشغيل وعرض أدوات التحكم.
 - **تعديل إعدادات الصوت والاهتزاز** — توجيه الصوت والمؤثرات واهتزاز الباس الاختياري.

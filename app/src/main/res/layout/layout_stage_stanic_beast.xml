@@ -45,7 +45,7 @@
             android:background="@drawable/bg_stanic_btn_cyan"
             android:paddingHorizontal="7dp"
             android:paddingVertical="2dp"
-            android:text="44.1kHz"
+            android:text="-- kHz"
             android:textColor="#FF2EE6D6"
             android:textSize="8.5sp"
             android:textStyle="bold" />

@@ -133,7 +133,7 @@
 
     <string name="smart_audio_section">الصوت الذكي والتصدير</string>
     <string name="smart_night_whisper">وضع الهمس الليلي (توازن الصوت الخافت)</string>
-    <string name="smart_beat_crossfade">تداخل إيقاعي مع فلتر DJ HPF</string>
+    <string name="smart_beat_crossfade">خفت إيقاعي مع فلتر DJ HPF</string>
     <string name="smart_ambient_clarity_fmt">وضوح الضوضاء المحيطة (2.7kHz): %d%%</string>
     <string name="btn_sample_room_noise">قياس ضوضاء الغرفة وضبط الوضوح</string>
     <string name="ambient_sample_result_fmt">ضوضاء الغرفة %1$.1f dBFS • تم الضبط على %2$d%%</string>
@@ -233,8 +233,8 @@
     <string name="brand_subtitle">صوت بكل الصيغ</string>
     <string name="default_track_title">الموجة النيونية جاهزة</string>
     <string name="default_track_artist">اختر أو استورد أي ملف صوتي</string>
-    <string name="badge_hifi">Hi-Fi</string>
-    <string name="badge_default_bitrate">320 kbps</string>
+    <string name="badge_hifi">--</string>
+    <string name="badge_default_bitrate">-- kbps</string>
     <string name="badge_lyrics">كلمات</string>
     <string name="time_zero">0:00</string>
     <string name="section_up_next">التالي</string>
@@ -341,7 +341,7 @@
     <string name="fx_auto_device_eq">ملف معادل تلقائي لكل جهاز</string>
     <string name="fx_haptic_bass">تزامن اهتزاز إيقاع الباس</string>
     <string name="fx_edge_glow">إضاءة حواف نيون مع الإيقاع</string>
-    <string name="sheet_crossfade">انتقال متداخل</string>
+    <string name="sheet_crossfade">خفت صوت نهاية المقطع</string>
     <string name="crossfade_off">إيقاف</string>
     <string name="crossfade_2s">2ث</string>
     <string name="crossfade_4s">4ث</string>
@@ -443,8 +443,8 @@
     <string name="neuro_live_fmt">مباشر • %s</string>
     <string name="neuro_mel_title">طيف ميل • الجهارة النفسية السمعية</string>
     <string name="neuro_mel_caption_fmt">إدراك الباس يتغير مع مستوى الصوت • الباس %1$d%% عند صوت %2$d%% ≠ صوت 52%%</string>
-    <string name="neuro_spatial_title">الخريطة المكانية الثنائية</string>
-    <string name="neuro_spatial_footer_fmt">RMS المكاني: %1$s • العرض: %2$s°</string>
+    <string name="neuro_spatial_title">الخريطة المكانية الثنائية EST</string>
+    <string name="neuro_spatial_footer_fmt">النسبة المكانية EST: %1$s • العرض EST: %2$s°</string>
     <string name="neuro_metrics_title">المقاييس العلمية</string>
     <string name="metric_lufs">LUFS</string>
     <string name="metric_dynamic_range">المدى الديناميكي</string>
@@ -463,8 +463,8 @@
     <string name="metric_fatigue_status_fmt">%1$s تقديري • جلسة %2$d دقيقة</string>
     <string name="metric_fatigue_idle">تقديري • لا إشارة</string>
     <string name="neuro_mode_context_fmt">%1$s • الباس %2$d%% • الصوت %3$d%%</string>
-    <string name="neuro_device_wired">سماعة سلكية / G300</string>
-    <string name="neuro_device_speaker">مكبر الصوت / G300</string>
+    <string name="neuro_device_wired">سماعة سلكية</string>
+    <string name="neuro_device_speaker">مكبر الصوت</string>
     <string name="neuro_ai_applied_fmt">تم تطبيق التحسين الذكي: %s</string>
     <string name="neuro_export_copied">تم نسخ بيانات القياس JSON إلى الحافظة</string>
     <string name="neuro_session_log_title">سجل جلسة NeuroBass</string>
@@ -570,7 +570,7 @@
     <string name="readout_bass_bpm_key_fmt">الباس %1$s  |  %2$s  |  المقام %3$s</string>
     <string name="readout_dose_fmt">الجرعة %1$s (تقديري)  •  %2$s</string>
     <string name="mono_compat_risk">خطر توافق الأحادي</string>
-    <string name="mono_tap">التقاط أحادي</string>
+    <string name="mono_tap">التقاط أحادي • EST</string>
     <string name="neuro_log_init">تم تهيئة مختبر NeuroBass • المحرك النفسي السمعي يعمل</string>
     <string name="neuro_log_peak_fmt">تم رصد تجاوز القمة الحقيقية (مجموع القصّ: %d)</string>
     <string name="neuro_log_excursion_fmt">دفع الباس التقديري %.0f%% يقترب من مستوى تحذير 78%%</string>

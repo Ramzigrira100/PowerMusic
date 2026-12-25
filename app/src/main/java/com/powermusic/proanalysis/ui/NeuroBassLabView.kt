@@ -822,7 +822,12 @@ class NeuroBassLabView(
         val deviceTag = when (fx.liveHardwareOutputKey) {
             // Codec + channel mode + rate + bits in the UI language, e.g.
             // "AAC • ستيريو • 44.1kHz • 16-bit"; unknown fields are dropped.
-            AudioFxEngine.DEVICE_BLUETOOTH -> "Inkax-T03 • " + LanguageHelper.formatBluetoothBadge(
+            // Actual connected device name when the system exposed it;
+            // otherwise generic "Bluetooth". A tuning profile (e.g. an
+            // earbuds profile the user may apply) is never shown as if it
+            // were the connected device.
+            AudioFxEngine.DEVICE_BLUETOOTH -> (state.bluetoothDeviceName?.takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.bt_bluetooth)) + " • " + LanguageHelper.formatBluetoothBadge(
                 context, state.bluetoothCodec, state.bluetoothChannelMode,
                 state.bluetoothSampleRateHz, state.bluetoothBitsPerSample
             )
@@ -1059,7 +1064,7 @@ class NeuroBassLabView(
         val fatigue = (s.earFatiguePercentEst ?: s.dailyDosePercentEst)
         val excursion = s.bassExcursionPercentEst ?: 0f
 
-        // Compute optimal scientific parameters tailored to connected earbuds / G300 / volume
+        // Compute parameters from output route / excursion EST / volume
         val targetHpf = when {
             dev == AudioFxEngine.DEVICE_SPEAKER -> 58
             excursion >= 70f -> 42
@@ -1122,8 +1127,11 @@ class NeuroBassLabView(
             put("earFatiguePercent", s.earFatiguePercentEst ?: JSONObject.NULL)
             put("sessionMinutes", s.sessionMinutes)
             put("maskingRatio", s.maskingRatio ?: JSONObject.NULL)
-            put("spatialRms", s.spatialRms ?: JSONObject.NULL)
-            put("spatialWidthDeg", s.spatialWidthDeg ?: JSONObject.NULL)
+            // EST model values, exported under EST names (not measurements).
+            put("spatialRatioEst", s.spatialRms ?: JSONObject.NULL)
+            put("spatialWidthDegEst", s.spatialWidthDeg ?: JSONObject.NULL)
+            put("binauralLeftDegEst", s.binauralLeftDeg ?: JSONObject.NULL)
+            put("binauralRightDegEst", s.binauralRightDeg ?: JSONObject.NULL)
         }.toString(2)
 
         try {

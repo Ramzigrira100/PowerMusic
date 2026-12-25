@@ -34,6 +34,13 @@ public class AmberCurveGraphView extends View {
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF panel = new RectF();
     private final Path face = new Path();
+    // Reused every frame: onDraw must not allocate Path/Paint/arrays
+    // (this view redraws at up to 60 fps while playing).
+    private final Path eqPath = new Path();
+    private final Paint eqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final int[] BG_GRADIENT_COLORS = {0xFF10141F, 0xFF0A0D16, 0xFF05070D};
+    private static final int[] DB_MARKS = {-60, -40, -20, -12, -6, 0};
+    private static final String[] DB_MARK_LABELS = {"-60", "-40", "-20", "-12", "-6", "0"};
 
     private final float[] target = new float[BANDS];
     private final float[] display = new float[BANDS];
@@ -71,6 +78,9 @@ public class AmberCurveGraphView extends View {
         labelPaint.setTextSize(7.2f * density);
         labelPaint.setTypeface(Typeface.MONOSPACE);
         labelPaint.setColor(0xBB94A3B8);
+        eqPaint.setStyle(Paint.Style.STROKE);
+        eqPaint.setStrokeWidth(1f * density);
+        eqPaint.setColor(0x66FFFFFF);
     }
 
     public void setAccentPalette(int primary, int bright, int deep, int border) {
@@ -196,7 +206,7 @@ public class AmberCurveGraphView extends View {
         cachedW = w; cachedH = h;
         if (w > 0 && h > 0)
             bgShader = new LinearGradient(0, 0, 0, h,
-                    new int[]{0xFF10141F, 0xFF0A0D16, 0xFF05070D}, null, Shader.TileMode.CLAMP);
+                    BG_GRADIENT_COLORS, null, Shader.TileMode.CLAMP);
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -278,18 +288,14 @@ public class AmberCurveGraphView extends View {
 
         // faint EQ response line over the crest
         if (hasEq) {
-            Path eq = new Path();
+            eqPath.reset();
             for (int i = 0; i < BANDS; i++) {
                 float x = gx0 + (i + 0.5f) * slot;
                 float norm = Math.max(0f, Math.min(1f, (eqDb[i] + 15f) / 30f));
                 float y = gyBase - gh * 0.10f - norm * gh * 0.55f;
-                if (i == 0) eq.moveTo(x, y); else eq.lineTo(x, y);
+                if (i == 0) eqPath.moveTo(x, y); else eqPath.lineTo(x, y);
             }
-            Paint eqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            eqPaint.setStyle(Paint.Style.STROKE);
-            eqPaint.setStrokeWidth(1f * density);
-            eqPaint.setColor(0x66FFFFFF);
-            canvas.drawPath(eq, eqPaint);
+            canvas.drawPath(eqPath, eqPaint);
         }
 
         // Frequency numbers directly below the graph.
@@ -334,12 +340,11 @@ public class AmberCurveGraphView extends View {
 
         // dB numbers below the LED strip, aligned to their scale position.
         float dbY = ledTop + ledH + 10.5f * density;
-        int[] dbMarks = {-60, -40, -20, -12, -6, 0};
         labelPaint.setTextAlign(Paint.Align.CENTER);
-        for (int db : dbMarks) {
-            float x = gx0 + ((db + 60) / 60f) * ledW;
+        for (int m = 0; m < DB_MARKS.length; m++) {
+            float x = gx0 + ((DB_MARKS[m] + 60) / 60f) * ledW;
             x = Math.max(gx0 + 8f * density, Math.min(gx0 + ledW - 4f * density, x));
-            canvas.drawText(String.valueOf(db), x, dbY, labelPaint);
+            canvas.drawText(DB_MARK_LABELS[m], x, dbY, labelPaint);
         }
         labelPaint.setTextAlign(Paint.Align.RIGHT);
         canvas.drawText("dBFS", gx1, ledTop + ledH - 0.5f * density, labelPaint);

@@ -40,12 +40,18 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
     }
 
     private final List<Track> items = new ArrayList<>();
-    /** DiffUtil runs here, never on the main thread (large libraries). */
-    private final ExecutorService diffExecutor = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "track-diff");
-        thread.setDaemon(true);
-        return thread;
-    });
+    /**
+     * DiffUtil runs here, never on the main thread (large libraries).
+     * Owned by the host activity: {@link #shutdown()} from its onDestroy
+     * stops the thread instead of leaking one idle daemon per activity
+     * recreation. Lazily recreated by {@link #ensureDiffExecutor()} so a
+     * stray submitList after shutdown (or adapter reuse) still works
+     * instead of silently keeping a stale list. Detach from the
+     * RecyclerView deliberately does NOT shut it down: the same adapter
+     * may be re-attached.
+     */
+    private volatile ExecutorService diffExecutor;
+    private final Object diffExecutorLock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     /** Only the newest submitted list may be applied. */
     private final AtomicInteger submitGeneration = new AtomicInteger(0);
@@ -88,7 +94,7 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
         final List<Track> previous = new ArrayList<>(items);
         final int generation = submitGeneration.incrementAndGet();
         try {
-            diffExecutor.execute(() -> {
+            ensureDiffExecutor().execute(() -> {
                 // ID/content guard: identical rows in identical order is a
                 // no-op (the common re-submit on every refresh).
                 if (next.size() == previous.size()) {
@@ -137,6 +143,38 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.TrackViewHol
                 items.addAll(next);
                 notifyDataSetChanged();
             }
+        }
+    }
+
+    private ExecutorService ensureDiffExecutor() {
+        ExecutorService executor = diffExecutor;
+        if (executor != null && !executor.isShutdown()) return executor;
+        synchronized (diffExecutorLock) {
+            executor = diffExecutor;
+            if (executor == null || executor.isShutdown()) {
+                executor = Executors.newSingleThreadExecutor(runnable -> {
+                    Thread thread = new Thread(runnable, "track-diff");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+                diffExecutor = executor;
+            }
+            return executor;
+        }
+    }
+
+    /**
+     * Stops the diff thread and drops any diff still in flight (the
+     * generation bump makes its main-thread apply a no-op). Call from
+     * the host activity's onDestroy. Safe to call repeatedly; a later
+     * submitList recreates the executor, so reuse cannot break.
+     */
+    public void shutdown() {
+        submitGeneration.incrementAndGet();
+        synchronized (diffExecutorLock) {
+            ExecutorService executor = diffExecutor;
+            diffExecutor = null;
+            if (executor != null) executor.shutdownNow();
         }
     }
 

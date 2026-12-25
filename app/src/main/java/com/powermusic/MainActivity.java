@@ -553,6 +553,14 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        // Restore "audio permission already requested once" from prefs:
+        // without this, a process restart forgot the earlier request and
+        // requestAudioLibraryPermissions() could not tell a permanent
+        // denial (route to app settings) from a first-ever ask.
+        hasRequestedAudioPermissionOnce =
+                getSharedPreferences("powermusic_permissions", MODE_PRIVATE)
+                        .getBoolean("audio_permission_requested", false);
+
         repository = new AudioLibraryRepository(this);
         playlistRepository = new PlaylistRepository(this);
         statsTracker = new ListeningStatsTracker(this);
@@ -2377,6 +2385,7 @@ public class MainActivity extends AppCompatActivity {
                 getSharedPreferences("powermusic_permissions", MODE_PRIVATE);
         if (prefs.getBoolean("audio_permission_requested", false)) return;
         prefs.edit().putBoolean("audio_permission_requested", true).apply();
+        hasRequestedAudioPermissionOnce = true;
         permissionLauncher.launch(new String[]{PermissionHelper.getAudioReadPermission()});
     }
 
@@ -2393,6 +2402,7 @@ public class MainActivity extends AppCompatActivity {
         if (!PermissionHelper.hasAudioReadPermission(this)) {
             getSharedPreferences("powermusic_permissions", MODE_PRIVATE)
                     .edit().putBoolean("audio_permission_requested", true).apply();
+            hasRequestedAudioPermissionOnce = true;
             permissionLauncher.launch(new String[]{audioPerm});
         } else {
             refreshLibrary(true);
@@ -5000,29 +5010,34 @@ public class MainActivity extends AppCompatActivity {
 
     /**
      * Honest peak badge: CLIP only from real clipDetected (200 ms display
-     * latch), otherwise live limiter GR when the limiter is actually
-     * reducing, otherwise plain PEAK. Limiter activity is never shown as clip.
+     * latch), otherwise GR Σ (summed protection gain reduction: sub +
+     * broadband stages, not limiter-only and not the output drop) when
+     * protection is actually reducing, otherwise plain PEAK. While VU/Bass
+     * come from the Visualizer FFT EST fallback the badge carries EST.
+     * Limiter activity is never shown as clip.
      */
     private void updatePeakBadge(long nowMs) {
         if (badgePeakClip == null) return;
         boolean clipHot = nowMs < peakLitUntilMs;
+        boolean metricsEst = fxEngine != null && fxEngine.isLatestMetricsEstimated();
         int grTenths = Math.round(delayedLimiterGrDb * 10f);
-        int state = clipHot ? 2 : (grTenths >= 1 ? 1 : 0);
-        if (state == lastPeakBadgeState && (state != 1 || grTenths == lastPeakBadgeGrTenths)) {
+        int state = (clipHot ? 2 : (grTenths >= 1 ? 1 : 0)) + (metricsEst && !clipHot ? 4 : 0);
+        if (state == lastPeakBadgeState && (state % 4 != 1 || grTenths == lastPeakBadgeGrTenths)) {
             return;
         }
         lastPeakBadgeState = state;
         lastPeakBadgeGrTenths = grTenths;
-        if (state == 2) {
+        if (state % 4 == 2) {
             badgePeakClip.setText("CLIP");
             badgePeakClip.setTextColor(0xFFFF3B6B);
             badgePeakClip.setAlpha(1.0f);
-        } else if (state == 1) {
-            badgePeakClip.setText(String.format(Locale.US, "LIM GR %.1fdB", grTenths / 10f));
+        } else if (state % 4 == 1) {
+            badgePeakClip.setText(String.format(Locale.US,
+                    metricsEst ? "GR Σ %.1fdB • EST" : "GR Σ %.1fdB", grTenths / 10f));
             badgePeakClip.setTextColor(0xFFFACC15);
             badgePeakClip.setAlpha(1.0f);
         } else {
-            badgePeakClip.setText(R.string.badge_peak_limit);
+            badgePeakClip.setText(metricsEst ? "PEAK • EST" : getString(R.string.badge_peak_limit));
             badgePeakClip.setTextColor(ContextCompat.getColor(this, R.color.text_muted));
             badgePeakClip.setAlpha(0.65f);
         }
@@ -5079,6 +5094,9 @@ public class MainActivity extends AppCompatActivity {
                     snapFresh ? snapRightVuPeakHoldDb : rightVuU,
                     signalActiveU);
             uiStyleController.updateNeonWaveV2Bpm(fxEngine.getLatestLiveBpm());
+        }
+        if (discoVuGlassView != null) {
+            discoVuGlassView.setMetricsEstimated(fxEngine.isLatestMetricsEstimated());
         }
         boolean isDiscoClubMode = visualMetersEnabled
                 && visualMeterMode == UiStylePreferences.VisualMeterMode.DISCO_MODE;
@@ -5176,6 +5194,7 @@ public class MainActivity extends AppCompatActivity {
         if (purificationSuiteView != null && purificationSuiteView.getVisibility() == View.VISIBLE) {
             // CLIP LED = real clip only; limiter engagement is its own flag.
             purificationSuiteView.setRealClip(realClipU);
+            purificationSuiteView.setMetricsEstimated(fxEngine.isLatestMetricsEstimated());
             purificationSuiteView.updateLiveStatus(
                     fxEngine.getLiveCompReductionDb(),
                     fxEngine.getLiveLimitingDb(),
@@ -5358,6 +5377,12 @@ public class MainActivity extends AppCompatActivity {
         }
         if (repository != null) {
             repository.shutdown();
+        }
+        if (trackAdapter != null) {
+            trackAdapter.shutdown();
+        }
+        if (uiStyleController != null) {
+            uiStyleController.shutdown();
         }
         super.onDestroy();
     }
@@ -5798,9 +5823,9 @@ public class MainActivity extends AppCompatActivity {
             int cutoffHz = fxEngine.getLatestEstimatedCutoffHz();
             losslessBadge.setText(cutoffHz > 0
                     ? String.format(Locale.US,
-                            "Spectrum Audit: %s (heuristic EST, HF Cutoff ~%.1f kHz)",
+                            "Source: %s • Post-DSP HF cutoff EST ~%.1f kHz (not source purity)",
                             verdict, cutoffHz / 1000f)
-                    : "Spectrum Audit: " + verdict + " (heuristic EST, HF Cutoff --)");
+                    : "Source: " + verdict + " • Post-DSP HF cutoff EST --");
         }
 
         TextView insightsText = view.findViewById(R.id.lab_insights_text);
@@ -5968,7 +5993,7 @@ public class MainActivity extends AppCompatActivity {
         String losslessVerdict = fxEngine.evaluateTrackLosslessVerdict(track);
         int cutoffHz = fxEngine.getLatestEstimatedCutoffHz();
         String msg = String.format(Locale.US,
-                "Track: %s\nArtist: %s\nFolder: %s\n\nFormat: %s (%s)\nBitrate: %s  •  Sample Rate: %s\nSpectrum Audit: %s (heuristic EST, HF Cutoff ~%.1f kHz)\nFile Size: %s\n\nOutput Hardware: %s\nEQ Preset: %s (EQ %s)\nSub-Bass Drive: %d%%  •  3D: %d%%\nLoudness: %d%%  •  %s\n8D Orbit: %s  •  Crossfade: %ds (%s)\nStems (V/I/B): %d%% / %d%% / %d%%\nResource Tier: %s",
+                "Track: %s\nArtist: %s\nFolder: %s\n\nFormat: %s (%s)\nBitrate: %s  •  Sample Rate: %s\nSource: %s • Post-DSP HF cutoff EST %s (not source purity)\nFile Size: %s\n\nOutput Hardware: %s\nEQ Preset: %s (EQ %s)\nSub-Bass Drive: %d%%  •  3D: %d%%\nLoudness: %d%%  •  %s\n8D Orbit: %s  •  End Fade: %ds (%s)\nStems (V/I/B): %d%% / %d%% / %d%%\nResource Tier: %s",
                 track.getTitle(),
                 track.getArtist(),
                 track.getFolderName(),
