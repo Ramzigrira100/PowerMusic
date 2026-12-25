@@ -43,6 +43,10 @@ public class AmberCurveGraphView extends View {
     private boolean hasEq = false;
     private boolean playing = false;
     private boolean external60 = false;
+    // LED level strip below the graph: peak band level on the same honest
+    // FFT scale as the bars (norm = (dBFS + 60) / 60), with peak hold.
+    private float ledLevel = 0f;
+    private float ledPeak = 0f;
     private float density = 1f;
     private long lastPush = 0L;
     private int colorBorder = 0x66FF6A1A;
@@ -122,6 +126,16 @@ public class AmberCurveGraphView extends View {
             display[i] = n;
             peaks[i] = Math.max(n, peaks[i] - 0.008f);
         }
+        float peakBand = 0f;
+        for (int i = 0; i < BANDS; i++) peakBand = Math.max(peakBand, display[i]);
+        float ledRate = peakBand > ledLevel ? 0.65f : 0.22f;
+        float newLed = ledLevel + (peakBand - ledLevel) * ledRate;
+        if (newLed < 0.004f) newLed = 0f;
+        if (Math.abs(newLed - ledLevel) > 0.002f) changed = true;
+        ledLevel = newLed;
+        float newPeak = Math.max(ledLevel, ledPeak - 0.006f);
+        if (Math.abs(newPeak - ledPeak) > 0.002f) changed = true;
+        ledPeak = newPeak;
         long now = System.currentTimeMillis();
         if (playing && now - lastPush >= PUSH_MS) {
             lastPush = now;
@@ -196,7 +210,9 @@ public class AmberCurveGraphView extends View {
         canvas.drawRoundRect(panel, corner, corner, bgPaint);
 
         float gx0 = 10f * density, gx1 = w - 12f * density;
-        float gyTop = 12f * density, gyBase = h - 24f * density;
+        // Bottom reserve: frequency numbers, LED level strip, dB numbers.
+        float reserve = Math.min(48f * density, h * 0.34f);
+        float gyTop = 12f * density, gyBase = h - reserve;
         float gw = Math.max(20f, gx1 - gx0), gh = Math.max(24f, gyBase - gyTop);
 
         // perspective: back rows narrower, higher, dimmer (depth fog kept light)
@@ -276,13 +292,57 @@ public class AmberCurveGraphView extends View {
             canvas.drawPath(eq, eqPaint);
         }
 
-        float labelY = h - 5.2f * density;
+        // Frequency numbers directly below the graph.
+        float freqY = gyBase + 11f * density;
         labelPaint.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText("60Hz", gx0, labelY, labelPaint);
+        canvas.drawText("60Hz", gx0, freqY, labelPaint);
         labelPaint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText("1kHz", (gx0 + gx1) * 0.5f, labelY, labelPaint);
+        canvas.drawText("1kHz", (gx0 + gx1) * 0.5f, freqY, labelPaint);
         labelPaint.setTextAlign(Paint.Align.RIGHT);
-        canvas.drawText("16kHz", gx1, labelY, labelPaint);
+        canvas.drawText("16kHz", gx1, freqY, labelPaint);
+
+        // LED level indicators: 30 segments, 2 dB each, -60..0 dBFS,
+        // lit by the real peak band level; brighter segment = peak hold.
+        int segments = 30;
+        float ledTop = gyBase + 16f * density;
+        float ledH = 7f * density;
+        float ledW = Math.max(30f * density, gw - 32f * density);
+        float segSlot = ledW / segments;
+        float segW = Math.max(1.4f * density, segSlot * 0.72f);
+        int litCount = Math.round(ledLevel * segments);
+        int peakSeg = Math.min(segments - 1, Math.round(ledPeak * segments) - 1);
+        for (int s = 0; s < segments; s++) {
+            float segNorm = (s + 1) / (float) segments;
+            int col = levelColor(segNorm, 1f);
+            float sx = gx0 + s * segSlot + (segSlot - segW) * 0.5f;
+            if (s < litCount) {
+                if (segNorm > 0.7f) {
+                    glowPaint.setColor(alpha(col, 80));
+                    float g = 2.2f * density;
+                    canvas.drawRoundRect(sx - g, ledTop - g, sx + segW + g,
+                            ledTop + ledH + g, 2f * density, 2f * density, glowPaint);
+                }
+                facePaint.setColor(alpha(levelColor(segNorm, 1.35f), 255));
+            } else if (s == peakSeg && ledPeak > 0.03f) {
+                facePaint.setColor(alpha(levelColor(segNorm, 1.6f), 255));
+            } else {
+                facePaint.setColor(alpha(darken(col, 0.22f), 150));
+            }
+            canvas.drawRoundRect(sx, ledTop, sx + segW, ledTop + ledH,
+                    1.6f * density, 1.6f * density, facePaint);
+        }
+
+        // dB numbers below the LED strip, aligned to their scale position.
+        float dbY = ledTop + ledH + 10.5f * density;
+        int[] dbMarks = {-60, -40, -20, -12, -6, 0};
+        labelPaint.setTextAlign(Paint.Align.CENTER);
+        for (int db : dbMarks) {
+            float x = gx0 + ((db + 60) / 60f) * ledW;
+            x = Math.max(gx0 + 8f * density, Math.min(gx0 + ledW - 4f * density, x));
+            canvas.drawText(String.valueOf(db), x, dbY, labelPaint);
+        }
+        labelPaint.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText("dBFS", gx1, ledTop + ledH - 0.5f * density, labelPaint);
         canvas.drawRoundRect(panel, corner, corner, borderPaint);
     }
 }

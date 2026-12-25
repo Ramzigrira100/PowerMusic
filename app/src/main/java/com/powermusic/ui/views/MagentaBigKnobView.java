@@ -330,21 +330,41 @@ public class MagentaBigKnobView extends View {
         float knobR = Math.min(capsuleRect.width() * 0.42f, capsuleRect.height() * 0.29f);
         float cy = capsuleRect.bottom - knobR - 10f * density;
 
+        // Halo glow: magenta identity blended toward the real level colour
+        // (green/yellow/red by volume), intensity from real bass energy.
         float haloBoost = playing ? (0.4f + 0.6f * bassEnergy) : 0.25f;
+        int stateCol = levelColor(percentFloat / 100f);
+        ringGlowPaint.setColor(blend(0xFFE62EE6, stateCol, playing ? 0.65f : 0.35f));
         ringGlowPaint.setStrokeWidth((7.5f + haloBoost * 3f) * density);
         ringGlowPaint.setAlpha(Math.round(70 + haloBoost * 110));
         canvas.drawCircle(cx, cy, knobR + 2.5f * density, ringGlowPaint);
         ringGlowPaint.setAlpha(255);
 
+        // LED ring: 45 light segments around the dial, each coloured by
+        // its own level position (green -> yellow -> red) and lit only up
+        // to the real volume; dimmed when not playing.
         arcRect.set(cx - knobR, cy - knobR, cx + knobR, cy + knobR);
-        ringTrackPaint.setStrokeWidth(4.8f * density);
-        canvas.drawArc(arcRect, 135f, 270f, false, ringTrackPaint);
-
-        ringActivePaint.setStrokeWidth(4.8f * density);
         float sweep = (percentFloat / 100f) * 270f;
-        if (sweep > 1f) {
-            canvas.drawArc(arcRect, 135f, sweep, false, ringActivePaint);
+        int ledSegments = 45;
+        float segStep = 270f / ledSegments;
+        ringTrackPaint.setStrokeWidth(4.8f * density);
+        ringActivePaint.setStrokeWidth(4.8f * density);
+        for (int i = 0; i < ledSegments; i++) {
+            float segStart = 135f + i * segStep;
+            float segFrac = (i + 0.5f) / ledSegments;
+            int col = levelColor(segFrac);
+            float coverage = Math.max(0f, Math.min(1f,
+                    (sweep - i * segStep) / segStep));
+            if (coverage > 0f) {
+                int alpha = Math.round((playing ? 255 : 165) * (0.35f + 0.65f * coverage));
+                ringActivePaint.setColor(withAlpha(col, alpha));
+                canvas.drawArc(arcRect, segStart + 0.8f, segStep - 1.6f, false, ringActivePaint);
+            } else {
+                ringTrackPaint.setColor(withAlpha(col, 42));
+                canvas.drawArc(arcRect, segStart + 0.8f, segStep - 1.6f, false, ringTrackPaint);
+            }
         }
+        ringActivePaint.setColor(stateCol);
 
         // Brushed circular metal cap
         float capInnerR = knobR - 6f * density;
@@ -356,7 +376,7 @@ public class MagentaBigKnobView extends View {
         bezelPaint.setStrokeWidth(1.5f * density);
         canvas.drawCircle(cx, cy, capInnerR, bezelPaint);
 
-        // Crisp magenta indicator line pointing at active angle
+        // Indicator line in the current level colour (green/yellow/red)
         double rad = Math.toRadians(135f + sweep);
         ringActivePaint.setStrokeWidth(2.6f * density);
         canvas.drawLine(
@@ -368,6 +388,27 @@ public class MagentaBigKnobView extends View {
 
         labelPaint.setTextSize(8.8f * density);
         canvas.drawText("BIG KNOB", w * 0.5f, h - 3.5f * density, labelPaint);
+    }
+
+
+    /** Real level colour: green (low) -> yellow (mid) -> red (high). */
+    private static int levelColor(float fraction) {
+        float x = Math.max(0f, Math.min(1f, fraction));
+        if (x < 0.55f) return blend(0xFF00E676, 0xFFFFEB3B, x / 0.55f);
+        if (x < 0.80f) return blend(0xFFFFEB3B, 0xFFFF9100, (x - 0.55f) / 0.25f);
+        return blend(0xFFFF9100, 0xFFFF1744, (x - 0.80f) / 0.20f);
+    }
+
+    private static int blend(int a, int b, float f) {
+        f = Math.max(0f, Math.min(1f, f));
+        return Color.rgb(
+                Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * f),
+                Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * f),
+                Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f));
+    }
+
+    private static int withAlpha(int c, int a) {
+        return (c & 0x00FFFFFF) | (Math.max(0, Math.min(255, a)) << 24);
     }
 
     private void drawSevenSegmentDigit(Canvas canvas, float x, float y, float w, float h, int digit, boolean visible) {
