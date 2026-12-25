@@ -699,6 +699,7 @@
         <include layout="@layout/layout_stage_magma_tube_rack" />
         <include layout="@layout/layout_stage_datamind_granular" />
         <include layout="@layout/layout_stage_stanic_beast" />
+        <include layout="@layout/layout_stage_acoustic_wave" />
         <include layout="@layout/layout_stage_retro_vinyl" />
         <include layout="@layout/layout_stage_liquid_glass" />
 

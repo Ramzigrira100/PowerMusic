@@ -46,6 +46,7 @@ public final class UiStyleSwitcherSheet {
         View cardDatamind = view.findViewById(R.id.ui_card_datamind_granular);
         View cardStanic = view.findViewById(R.id.ui_card_stanic_beast);
         View cardMinimal = view.findViewById(R.id.ui_card_dark_minimal);
+        View cardAcoustic = view.findViewById(R.id.ui_card_acoustic_wave);
         View cardRetro = view.findViewById(R.id.ui_card_retro);
         View cardLiquid = view.findViewById(R.id.ui_card_liquid);
 
@@ -59,6 +60,7 @@ public final class UiStyleSwitcherSheet {
         applySwatch(view.findViewById(R.id.ui_swatch_datamind_granular), density, 0xFFC86DD7, 0xFF7BE8D2, 0xFF100D16);
         applySwatch(view.findViewById(R.id.ui_swatch_stanic_beast), density, 0xFF2EE6D6, 0xFFA855F7, 0xFF090B10);
         applySwatch(view.findViewById(R.id.ui_swatch_dark_minimal), density, 0xFFF8FAFC, 0xFF64748B, 0xFF000000);
+        applySwatch(view.findViewById(R.id.ui_swatch_acoustic_wave), density, 0xFF38BDF8, 0xFFEC4899, 0xFF090C1E);
 
         ImageView checkNeonWaveV2 = view.findViewById(R.id.ui_check_neon_wave_v2);
         ImageView checkPower3d = view.findViewById(R.id.ui_check_power_3d);
@@ -70,6 +72,7 @@ public final class UiStyleSwitcherSheet {
         ImageView checkDatamind = view.findViewById(R.id.ui_check_datamind_granular);
         ImageView checkStanic = view.findViewById(R.id.ui_check_stanic_beast);
         ImageView checkMinimal = view.findViewById(R.id.ui_check_dark_minimal);
+        ImageView checkAcoustic = view.findViewById(R.id.ui_check_acoustic_wave);
         ImageView checkRetro = view.findViewById(R.id.ui_check_retro);
         ImageView checkLiquid = view.findViewById(R.id.ui_check_liquid);
 
@@ -85,14 +88,14 @@ public final class UiStyleSwitcherSheet {
                 cardPulsar, cardAla,
                 cardAmber, cardMagenta, cardMagma,
                 cardDatamind, cardStanic,
-                cardMinimal, cardRetro, cardLiquid
+                cardMinimal, cardAcoustic, cardRetro, cardLiquid
         };
         ImageView[] checks = {
                 checkNeonWaveV2, checkPower3d,
                 checkPulsar, checkAla,
                 checkAmber, checkMagenta, checkMagma,
                 checkDatamind, checkStanic,
-                checkMinimal, checkRetro, checkLiquid
+                checkMinimal, checkAcoustic, checkRetro, checkLiquid
         };
         UiStyleMode[] modes = {
                 UiStyleMode.NEON_WAVE_V2,
@@ -105,6 +108,7 @@ public final class UiStyleSwitcherSheet {
                 UiStyleMode.DATAMIND_GRANULAR,
                 UiStyleMode.STANIC_BEAST,
                 UiStyleMode.DARK_MINIMAL,
+                UiStyleMode.ACOUSTIC_WAVE,
                 UiStyleMode.RETRO_VINYL,
                 UiStyleMode.LIQUID_GLASS
         };

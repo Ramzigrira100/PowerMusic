@@ -1020,6 +1020,7 @@ public class MainActivity extends AppCompatActivity {
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.ala_btn_play_pause));
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.dm_btn_play_pause));
         reactiveButtonAnimator.registerPlayButton(findViewById(R.id.stanic_btn_play_pause));
+        reactiveButtonAnimator.registerPlayButton(findViewById(R.id.ac_btn_play_pause));
 
         reactiveButtonAnimator.registerPillButton(btnMeterPower, iconMeterPower, textMeterPower, 0f, 18f);
         reactiveButtonAnimator.registerPillButton(btnMeterSwitch, iconMeterSwitch, textMeterSwitch, 95f, 18f);
@@ -5643,6 +5644,8 @@ public class MainActivity extends AppCompatActivity {
             activePlay = findViewById(R.id.dm_btn_play_pause);
         } else if (mode == UiStyleMode.STANIC_BEAST) {
             activePlay = findViewById(R.id.stanic_btn_play_pause);
+        } else if (mode == UiStyleMode.ACOUSTIC_WAVE) {
+            activePlay = findViewById(R.id.ac_btn_play_pause);
         }
         float d = getResources().getDisplayMetrics().density;
         if (activePlay != null && activePlay.isShown() && activePlay.getHeight() > 0 && rootScroll != null) {

@@ -87,6 +87,13 @@ public enum UiStyleMode {
             R.string.ui_style_liquid_glass_short,
             R.string.ui_style_liquid_glass_desc,
             false
+    ),
+    ACOUSTIC_WAVE(
+            "acoustic_wave",
+            R.string.ui_style_acoustic_wave,
+            R.string.ui_style_acoustic_wave_short,
+            R.string.ui_style_acoustic_wave_desc,
+            true
     );
 
     public final String key;
@@ -255,6 +262,22 @@ public enum UiStyleMode {
             0xFF09090B  // playCenterEnd
     );
 
+    private static final NeonPalette PALETTE_ACOUSTIC_WAVE = new NeonPalette(
+            0xFF38BDF8, // primaryNeon (Binaural electric cyan)
+            0xFFEC4899, // secondaryNeon (Silk wave magenta)
+            0xFFA855F7, // tertiaryGlow (Harmonic violet)
+            0xFF060714, // canvasStart (Deep acoustic chamber)
+            0xFF0A0A22, // canvasCenter
+            0xFF03040C, // canvasEnd
+            0xF00F142B, // cardGlassStart
+            0xF00B0E22, // cardGlassCenter
+            0xF6060816, // cardGlassEnd
+            0xEE090C1E, // subCardFill
+            0x9938BDF8, // subCardStroke
+            0xFF38BDF8, // playCenterStart
+            0xFFEC4899  // playCenterEnd
+    );
+
     UiStyleMode(String key, @StringRes int titleRes, @StringRes int shortBadgeRes,
                 @StringRes int descRes, boolean isDarkCanvas) {
         this.key = key;
@@ -282,6 +305,7 @@ public enum UiStyleMode {
                 || this == MAGMA_TUBE_RACK
                 || this == DATAMIND_GRANULAR
                 || this == STANIC_BEAST
+                || this == ACOUSTIC_WAVE
                 || this == DARK_MINIMAL;
     }
 
@@ -296,6 +320,7 @@ public enum UiStyleMode {
             case MAGMA_TUBE_RACK: return PALETTE_MAGMA_TUBE_RACK;
             case DATAMIND_GRANULAR: return PALETTE_DATAMIND_GRANULAR;
             case STANIC_BEAST: return PALETTE_STANIC_BEAST;
+            case ACOUSTIC_WAVE: return PALETTE_ACOUSTIC_WAVE;
             case DARK_MINIMAL: return PALETTE_DARK_MINIMAL;
             default: return NeonPalette.DEFAULT;
         }

@@ -39,6 +39,9 @@
     <string name="ui_style_liquid_glass">11 • الزجاج السائل المضيء</string>
     <string name="ui_style_liquid_glass_short">زجاج</string>
     <string name="ui_style_liquid_glass_desc">بطاقات زجاجية شفافة متقزحة مع استعراض أغلفة الألبومات.</string>
+    <string name="ui_style_acoustic_wave">12 • غرفة الموجات الصوتية Binaural</string>
+    <string name="ui_style_acoustic_wave_short">موجات</string>
+    <string name="ui_style_acoustic_wave_desc">سماعتان 3D متقابلتان بأشعة L/R حقيقية، وموجات حريرية FFT متداخلة وشرارات ليزر وكرات صوتية متفاعلة.</string>
     <string name="ui_controls_section">أزرار التحكم بالواجهة</string>
     <string name="ui_ctrl_show_eq_deck">إظهار المعادل الصوتي والإعدادات المسبقة</string>
     <string name="ui_ctrl_panel_opacity">عتامة اللوحات</string>
@@ -162,7 +165,7 @@
     <string name="hud_scratch_scrub">تحريك الفينيل باللمس</string>
 
     <!-- واجهة NeonWave V2 السيبرانية -->
-    <string name="ui_studio_subtitle">اختر من بين 12 واجهة 4K فائقة الدقة وعيّن واجهة الجهاز النشطة.</string>
+    <string name="ui_studio_subtitle">اختر من بين 13 واجهة 4K فائقة الدقة وعيّن واجهة الجهاز النشطة.</string>
     <string name="ui_style_neon_wave_v2">00 • واجهة NeonWave V2 السيبرانية</string>
     <string name="ui_style_neon_wave_v2_short">سايبر V2</string>
     <string name="ui_style_neon_wave_v2_desc">لوحة زجاجية داكنة #05060B مع عدادات VU مزدوجة ومحلل طيف وDSP ومعادل ألوان HSV.</string>

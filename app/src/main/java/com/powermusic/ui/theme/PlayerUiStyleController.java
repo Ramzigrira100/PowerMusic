@@ -218,6 +218,7 @@ public class PlayerUiStyleController {
     // 06 Magma Tube Rack views
     private View magmaStage;
     private FourNewStagesHelper fourStagesHelper;
+    private AcousticWaveStageHelper acousticStageHelper;
     private TextView magmaTitle;
     private TextView magmaArtist;
     private ImageButton magmaBtnFavorite;
@@ -1482,6 +1483,8 @@ public class PlayerUiStyleController {
         syncMagmaRackFromEngine();
         fourStagesHelper = new FourNewStagesHelper(activity, fxEngine, callback);
         fourStagesHelper.bind();
+        acousticStageHelper = new AcousticWaveStageHelper(activity, fxEngine, callback);
+        acousticStageHelper.bind();
     }
 
     private void bindRetroVinylViews() {
@@ -1710,6 +1713,7 @@ public class PlayerUiStyleController {
             liquidStage.setVisibility(currentMode == UiStyleMode.LIQUID_GLASS ? View.VISIBLE : View.GONE);
         }
         if (fourStagesHelper != null) fourStagesHelper.updateVisibility(currentMode);
+        if (acousticStageHelper != null) acousticStageHelper.updateVisibility(currentMode);
 
         boolean eqVisible = !isNeonV2 && (currentMode.usesHeroPlayerStage() || showEqDeck);
         if (cardEqPresets != null) cardEqPresets.setVisibility(eqVisible ? View.VISIBLE : View.GONE);
@@ -1747,6 +1751,7 @@ public class PlayerUiStyleController {
             case ALA101_CONSOLE: stage = fourStagesHelper != null ? fourStagesHelper.alaStage : null; insertIndex = 1; break;
             case DATAMIND_GRANULAR: stage = fourStagesHelper != null ? fourStagesHelper.datamindStage : null; insertIndex = 1; break;
             case STANIC_BEAST: stage = fourStagesHelper != null ? fourStagesHelper.stanicStage : null; insertIndex = 1; break;
+            case ACOUSTIC_WAVE: stage = acousticStageHelper != null ? acousticStageHelper.stage : null; insertIndex = 1; break;
             case RETRO_VINYL: stage = retroStage; insertIndex = 1; break;
             case LIQUID_GLASS: stage = liquidStage; insertIndex = 1; break;
             default: break;
@@ -2083,6 +2088,10 @@ public class PlayerUiStyleController {
                 wallRes = R.drawable.bg_wall_stanic_emerald;
                 scrimColors = new int[]{0x3604120C, 0x5605100C, 0x7E040A08};
                 break;
+            case ACOUSTIC_WAVE:
+                wallRes = R.drawable.bg_wall_neon_wave_v2;
+                scrimColors = new int[]{0x3C050618, 0x5A0A0826, 0x8404050E};
+                break;
             case DARK_MINIMAL:
                 wallRes = R.drawable.bg_wall_oled_calm;
                 scrimColors = new int[]{0x4704050B, 0x6604060D, 0x8C020307};
@@ -2287,6 +2296,7 @@ public class PlayerUiStyleController {
         lastProgressRemSec = -1L;
 
         if (fourStagesHelper != null) fourStagesHelper.bindTrack(track);
+        if (acousticStageHelper != null) acousticStageHelper.bindTrack(track);
         updateFavoriteUi(track.isFavorite());
         setDefaultArt();
         loadNeighborArtForLiquidStack(track, displayedTracks);
@@ -2382,6 +2392,7 @@ public class PlayerUiStyleController {
             if (magmaPeakBarR != null) magmaPeakBarR.setAlpha(0.28f);
         }
         if (fourStagesHelper != null) fourStagesHelper.updatePlaying(playing);
+        if (acousticStageHelper != null) acousticStageHelper.updatePlaying(playing);
     }
 
     public void setTargetVisualFps(int fps) {
@@ -2470,6 +2481,7 @@ public class PlayerUiStyleController {
             if (magentaBigKnob != null) magentaBigKnob.setBassEnergy(bassEnergy);
         }
         if (fourStagesHelper != null) fourStagesHelper.updateSpectrum(currentMode, bars, energy, bassEnergy);
+        if (acousticStageHelper != null) acousticStageHelper.updateSpectrum(currentMode, bars, energy, bassEnergy);
     }
 
     /**
@@ -2562,6 +2574,10 @@ public class PlayerUiStyleController {
             fourStagesHelper.updateTelemetry(
                     currentMode, energy, bassEnergy, masterVuDb,
                     lastRmsDbfsShort, lastSignalActive, liveLimiterGrDb);
+        }
+        if (acousticStageHelper != null) {
+            acousticStageHelper.updateStereoTelemetry(
+                    currentMode, leftLevel, rightLevel, energy, bassEnergy, lastSignalActive);
         }
     }
 
@@ -2891,6 +2907,9 @@ public class PlayerUiStyleController {
         if (fourStagesHelper != null) {
             fourStagesHelper.updateProgress(currentMode, pos, max, updateMax, posStr, durStr);
         }
+        if (acousticStageHelper != null) {
+            acousticStageHelper.updateProgress(currentMode, pos, max, updateMax, posStr, durStr);
+        }
     }
 
     public void updateFavoriteUi(boolean isFavorite) {
@@ -2982,6 +3001,7 @@ public class PlayerUiStyleController {
             liquidBtnRepeat.setColorFilter(repeatActive ? 0xFF7C3AED : 0xFF475569);
         }
         if (fourStagesHelper != null) fourStagesHelper.updateShuffleAndRepeat(shuffleOn, repeatMode);
+        if (acousticStageHelper != null) acousticStageHelper.updateShuffleAndRepeat(shuffleOn, repeatMode);
     }
 
     public void syncRetroKnobsFromSystemAndFx() {
@@ -3003,6 +3023,7 @@ public class PlayerUiStyleController {
         syncMagentaDeckFromEngine();
         syncMagmaRackFromEngine();
         if (fourStagesHelper != null) fourStagesHelper.syncAll();
+        if (acousticStageHelper != null) acousticStageHelper.syncAll();
     }
 
     private void clearAmberIdleReadouts() {

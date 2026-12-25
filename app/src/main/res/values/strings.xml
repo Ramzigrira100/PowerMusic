@@ -94,7 +94,7 @@
     <string name="cd_ui_style_button">Change App Interface</string>
     <string name="btn_ui_style_label">UI</string>
     <string name="ui_studio_title">4K Interface Studio</string>
-    <string name="ui_studio_subtitle">Choose from 12 crisp 4K interfaces &amp; assign your active hardware skin.</string>
+    <string name="ui_studio_subtitle">Choose from 13 crisp 4K interfaces &amp; assign your active hardware skin.</string>
     <string name="ui_section_4k_pro_skins">4K Pro &amp; Studio Skins</string>
     <string name="ui_section_classic_skins">Classic &amp; Glass Skins</string>
     <string name="ui_style_neon_wave_v2">00 • NeonWave V2 Cyber Deck</string>
@@ -133,6 +133,9 @@
     <string name="ui_style_liquid_glass">11 • Liquid Glass</string>
     <string name="ui_style_liquid_glass_short">Glass</string>
     <string name="ui_style_liquid_glass_desc">Iridescent frosted glass cards &amp; fanned cover carousel.</string>
+    <string name="ui_style_acoustic_wave">12 • Binaural Acoustic Chamber</string>
+    <string name="ui_style_acoustic_wave_short">Acoustic</string>
+    <string name="ui_style_acoustic_wave_desc">Facing 3D studio ear-cups, L/R neon laser beams, real silk FFT plumes, particle waves &amp; glossy acoustic orbs.</string>
     <string name="ui_controls_section">Interface Controls</string>
     <string name="ui_ctrl_show_eq_deck">Show Equalizer &amp; Presets Deck</string>
     <string name="ui_ctrl_panel_opacity">Panel Opacity</string>
