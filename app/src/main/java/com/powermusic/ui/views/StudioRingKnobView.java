@@ -42,6 +42,7 @@ public class StudioRingKnobView extends View {
     private float defaultValue = 0.5f;
     private float bassEnergy = 0f;
     private boolean dragging = false;
+    private boolean lampActive = true;
     private boolean isInteractive = true;
     private float dragStartY = 0f;
     private float dragStartVal = 0.5f;
@@ -92,6 +93,23 @@ public class StudioRingKnobView extends View {
         this.defaultValue = Math.max(0f, Math.min(1f, defaultVal));
         cachedR = -1f;
         invalidate();
+    }
+
+    /** Pilot-lamp / LED-ring state: lit only while the knob's function is
+     *  actually engaged in the DSP chain (tube on, EQ on, width off-neutral…). */
+    public void setLampActive(boolean active) {
+        if (lampActive == active) return;
+        lampActive = active;
+        invalidate();
+    }
+
+    private static int lerpColor(int a, int b, float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        int alpha = (int) (Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * t);
+        int r = (int) (Color.red(a) + (Color.red(b) - Color.red(a)) * t);
+        int g = (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * t);
+        int bl = (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t);
+        return Color.argb(alpha, r, g, bl);
     }
 
     public void setInteractive(boolean interactive) {
@@ -209,12 +227,59 @@ public class StudioRingKnobView extends View {
                 arcValPaint.setStrokeWidth(Math.max(1.8f, 2.2f * density));
                 canvas.drawArc(arcRect, startDeg, activeSweep, false, arcValPaint);
             }
-        } else {
-            // Track arc for ALA_GLOW and RING_THIN
+        } else if (style == STYLE_ALA_GLOW) {
+            // Studio LED ring: 21 discrete segments, lit up to the real value,
+            // colour travelling accentStart -> accentEnd and into red at the
+            // top of the travel; dimmed while the function itself is off.
             arcRect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR);
-            float trackW = (style == STYLE_RING_THIN ? 2.4f : 3.0f) * density;
+            float trackW = 3.4f * density;
+            arcBgPaint.setStrokeWidth(trackW + 2.2f * density);
+            arcBgPaint.setColor(0x33000000);
+            canvas.drawArc(arcRect, startDeg, sweepTotal, false, arcBgPaint);
+            int segs = 21;
+            float segSweep = sweepTotal / segs;
+            for (int i = 0; i < segs; i++) {
+                float t = (i + 0.5f) / segs;
+                float a0 = startDeg + i * segSweep + 1.6f;
+                float a1 = segSweep - 3.2f;
+                int col = lerpColor(accentStart, accentEnd, t);
+                if (t > 0.84f) col = lerpColor(col, 0xFFFF3B30, (t - 0.84f) / 0.16f);
+                boolean lit = t <= value + 0.5f / segs && value > 0.005f;
+                if (lit) {
+                    int glowA = lampActive ? (dragging ? 0x66 : 0x44) : 0x18;
+                    arcValPaint.setShader(null);
+                    arcValPaint.setStrokeWidth(trackW + 3.4f * density);
+                    arcValPaint.setColor((col & 0x00FFFFFF) | (glowA << 24));
+                    canvas.drawArc(arcRect, a0, a1, false, arcValPaint);
+                    arcValPaint.setStrokeWidth(trackW + (dragging ? 0.8f * density : 0f));
+                    arcValPaint.setColor(lampActive ? col
+                            : ((col & 0x00FFFFFF) | 0x59000000));
+                    canvas.drawArc(arcRect, a0, a1, false, arcValPaint);
+                } else {
+                    arcValPaint.setShader(null);
+                    arcValPaint.setStrokeWidth(trackW);
+                    arcValPaint.setColor((col & 0x00FFFFFF) | 0x1F000000);
+                    canvas.drawArc(arcRect, a0, a1, false, arcValPaint);
+                }
+            }
+            // Bright endpoint LED at the exact value angle
+            if (value > 0.005f) {
+                float ex = cx + (float) Math.cos(pointerRad) * arcR;
+                float ey = cy + (float) Math.sin(pointerRad) * arcR;
+                int eCol = lerpColor(accentStart, accentEnd, value);
+                if (value > 0.84f) eCol = lerpColor(eCol, 0xFFFF3B30, (value - 0.84f) / 0.16f);
+                pointerPaint.setStyle(Paint.Style.FILL);
+                pointerPaint.setColor((eCol & 0x00FFFFFF) | (lampActive ? 0x55000000 : 0x1A000000));
+                canvas.drawCircle(ex, ey, 4.6f * density, pointerPaint);
+                pointerPaint.setColor(lampActive ? 0xFFFFFFFF : 0xFF8A939E);
+                canvas.drawCircle(ex, ey, 1.7f * density, pointerPaint);
+            }
+        } else {
+            // Track arc for RING_THIN
+            arcRect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR);
+            float trackW = 2.4f * density;
             arcBgPaint.setStrokeWidth(trackW);
-            arcBgPaint.setColor(style == STYLE_RING_THIN ? 0x44FFFFFF : 0x44293440);
+            arcBgPaint.setColor(0x44FFFFFF);
             canvas.drawArc(arcRect, startDeg, sweepTotal, false, arcBgPaint);
 
             if (value > 0.005f) {
@@ -242,6 +307,28 @@ public class StudioRingKnobView extends View {
             rimPaint.setColor(dragging ? accentStart : 0x6694A3B8);
         }
         canvas.drawCircle(cx, cy, capR, rimPaint);
+
+        if (style == STYLE_ALA_GLOW) {
+            // Knurled metal edge catching the light
+            tickPaint.setStrokeWidth(Math.max(0.8f, 1.0f * density));
+            for (int i = 0; i < 36; i++) {
+                double rad = Math.toRadians(i * 10.0);
+                float light = (float) (0.5 + 0.5 * Math.cos(rad + 2.35));
+                int a = (int) (26 + light * 74);
+                tickPaint.setColor((a << 24) | 0xC7D2DE);
+                canvas.drawLine(
+                        cx + (float) Math.cos(rad) * capR * 0.93f,
+                        cy + (float) Math.sin(rad) * capR * 0.93f,
+                        cx + (float) Math.cos(rad) * capR * 0.995f,
+                        cy + (float) Math.sin(rad) * capR * 0.995f,
+                        tickPaint);
+            }
+            // Glass dome highlight
+            pointerPaint.setStyle(Paint.Style.FILL);
+            pointerPaint.setColor(0x1EFFFFFF);
+            canvas.drawOval(new RectF(cx - capR * 0.62f, cy - capR * 0.78f,
+                    cx + capR * 0.30f, cy - capR * 0.18f), pointerPaint);
+        }
 
         // Indicator line or glowing center dot
         if (style == STYLE_RING_THIN) {
@@ -271,6 +358,28 @@ public class StudioRingKnobView extends View {
                     cx + (float) Math.cos(pointerRad) * pOut,
                     cy + (float) Math.sin(pointerRad) * pOut,
                     pointerPaint);
+            if (style == STYLE_ALA_GLOW) {
+                // Centre pilot lamp: lit in the accent (red near max) only
+                // while this knob's function is actually engaged.
+                int lampCol = value > 0.9f ? 0xFFFF3B30
+                        : lerpColor(accentStart, accentEnd, value);
+                pointerPaint.setStyle(Paint.Style.FILL);
+                if (lampActive) {
+                    pointerPaint.setColor((lampCol & 0x00FFFFFF) | 0x4D000000);
+                    canvas.drawCircle(cx, cy, 5.2f * density, pointerPaint);
+                    pointerPaint.setColor(lampCol);
+                    canvas.drawCircle(cx, cy, 2.6f * density, pointerPaint);
+                    pointerPaint.setColor(0xCCFFFFFF);
+                    canvas.drawCircle(cx - 0.8f * density, cy - 0.8f * density,
+                            0.9f * density, pointerPaint);
+                } else {
+                    pointerPaint.setColor(0xFF39424E);
+                    canvas.drawCircle(cx, cy, 2.6f * density, pointerPaint);
+                    pointerPaint.setColor(0x33FFFFFF);
+                    canvas.drawCircle(cx - 0.8f * density, cy - 0.8f * density,
+                            0.9f * density, pointerPaint);
+                }
+            }
         }
     }
 

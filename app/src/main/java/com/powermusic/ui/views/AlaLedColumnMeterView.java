@@ -117,29 +117,43 @@ public class AlaLedColumnMeterView extends View {
         for (int s = 0; s < SEGMENTS; s++) {
             float frac = (float) s / (SEGMENTS - 1);
             float y = topPad + colH - (s + 1) * segH - s * segGap;
-            int litColor = frac > 0.79f ? 0xFFEF4444 : (frac > 0.52f ? 0xFFEAB308 : 0xFF38BDF8);
-            int dimColor = 0x26475569;
+            int litColor = frac > 0.79f ? 0xFFFF3B30 : (frac > 0.52f ? 0xFFFACC15
+                    : (frac > 0.30f ? 0xFF4ADE80 : 0xFF38BDF8));
+            // Unlit segments keep their coloured LED lens, faintly visible
+            int dimColor = (litColor & 0x00FFFFFF) | 0x1C000000;
 
             boolean inLit = frac <= inNorm && inNorm > 0.02f;
             boolean inPk = Math.abs(frac - inPeakNorm) < (1f / SEGMENTS) && inPeakNorm > 0.05f;
-            drawLedSeg(canvas, xIn, y, colW, segH, (inLit || inPk), litColor, dimColor);
+            boolean inTop = inLit && frac + 1f / SEGMENTS > inNorm;
+            drawLedSeg(canvas, xIn, y, colW, segH, (inLit || inPk), litColor, dimColor, inTop || inPk);
 
             boolean outLit = frac <= outNorm && outNorm > 0.02f;
             boolean outPk = Math.abs(frac - outPeakNorm) < (1f / SEGMENTS) && outPeakNorm > 0.05f;
-            drawLedSeg(canvas, xOut, y, colW, segH, (outLit || outPk), litColor, dimColor);
+            boolean outTop = outLit && frac + 1f / SEGMENTS > outNorm;
+            drawLedSeg(canvas, xOut, y, colW, segH, (outLit || outPk), litColor, dimColor, outTop || outPk);
         }
 
+        capPaint.setColor(active ? 0xFFFACC15 : 0xFF64748B);
         canvas.drawText("IN", xIn + colW * 0.5f, h - 2.5f * density, capPaint);
+        capPaint.setColor(active ? (outDb > -2.5f ? 0xFFFF6B61 : 0xFF7DD3FC) : 0xFF64748B);
         canvas.drawText("OUT", xOut + colW * 0.5f, h - 2.5f * density, capPaint);
     }
 
     private void drawLedSeg(Canvas canvas, float x, float y, float w, float h,
-                            boolean lit, int litColor, int dimColor) {
+                            boolean lit, int litColor, int dimColor, boolean hot) {
         if (lit) {
-            glowPaint.setColor((litColor & 0x00FFFFFF) | 0x38000000);
-            canvas.drawRect(x - 1f * density, y - 0.6f * density, x + w + 1f * density, y + h + 0.6f * density, glowPaint);
+            // Phosphor bloom, strongest on the topmost / peak segment
+            glowPaint.setColor((litColor & 0x00FFFFFF) | (hot ? 0x5C000000 : 0x30000000));
+            float spread = hot ? 2.2f : 1.0f;
+            canvas.drawRect(x - spread * density, y - spread * 0.7f * density,
+                    x + w + spread * density, y + h + spread * 0.7f * density, glowPaint);
             segPaint.setColor(litColor);
             canvas.drawRect(x, y, x + w, y + h, segPaint);
+            if (hot) {
+                // White-hot core on the leading segment, like a driven LED
+                segPaint.setColor(0xB3FFFFFF);
+                canvas.drawRect(x + w * 0.18f, y + h * 0.22f, x + w * 0.82f, y + h * 0.78f, segPaint);
+            }
             // Crisp 3D top specular highlight strip
             canvas.drawRect(x, y, x + w, y + Math.max(0.7f, h * 0.34f), glossPaint);
         } else {

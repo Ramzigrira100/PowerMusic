@@ -656,6 +656,17 @@ final class FourNewStagesHelper {
         if (aKnobWidth != null && !aKnobWidth.isDragging()) aKnobWidth.setValue(fx.getStereoWidthPercent() / 200f);
         if (aKnobLoud != null && !aKnobLoud.isDragging()) aKnobLoud.setValue(fx.getLoudnessPercent() / (float) AudioFxEngine.LOUDNESS_MAX_PERCENT);
 
+        // Knob pilot lamps follow the real DSP state, never decoration:
+        // Drive only while tube is engaged, Low/High only while EQ is on,
+        // Clip while the (never-bypassed) safety limiter is in the chain,
+        // Width only off its neutral 100%, Loud only with boost applied.
+        if (aKnobTube != null) aKnobTube.setLampActive(fx.isTubeEnabled());
+        if (aKnobLow != null) aKnobLow.setLampActive(fx.isEqEnabled());
+        if (aKnobHigh != null) aKnobHigh.setLampActive(fx.isEqEnabled());
+        if (aKnobCeil != null) aKnobCeil.setLampActive(true);
+        if (aKnobWidth != null) aKnobWidth.setLampActive(fx.getStereoWidthPercent() != 100);
+        if (aKnobLoud != null) aKnobLoud.setLampActive(fx.getLoudnessPercent() > 0);
+
         styleAlaBtn(alaBtnBypass, fx.isEqEnabled(), false, fx.isEqEnabled() ? "EQ ON" : "EQ OFF");
         styleAlaBtn(alaBtnAutoGain, fx.isAutoGainEnabled(), false, "AUTO GAIN");
         styleAlaBtn(alaBtnLufs, fx.isLufsNormalizationEnabled(), false, "LUFS NORM");

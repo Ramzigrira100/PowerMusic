@@ -122,6 +122,28 @@ public class AlaArcVuMeterView extends View {
         invalidate();
     }
 
+    private void drawPilotLamp(Canvas canvas, float x, float y, int col,
+                               boolean on, String label) {
+        needleGlowPaint.setStyle(Paint.Style.FILL);
+        if (on) {
+            needleGlowPaint.setColor((col & 0x00FFFFFF) | 0x4D000000);
+            canvas.drawCircle(x, y, 5.6f * density, needleGlowPaint);
+            needleGlowPaint.setColor(col);
+            canvas.drawCircle(x, y, 2.7f * density, needleGlowPaint);
+            needleGlowPaint.setColor(0xCCFFFFFF);
+            canvas.drawCircle(x - 0.8f * density, y - 0.8f * density,
+                    0.9f * density, needleGlowPaint);
+        } else {
+            needleGlowPaint.setColor((col & 0x00FFFFFF) | 0x26000000);
+            canvas.drawCircle(x, y, 2.7f * density, needleGlowPaint);
+        }
+        needleGlowPaint.setStyle(Paint.Style.STROKE);
+        labelPaint.setTextSize(6.8f * density);
+        labelPaint.setColor(on ? 0xFFE2E8F0 : 0xFF64748B);
+        canvas.drawText(label, x, y - 6.5f * density, labelPaint);
+        labelPaint.setTextSize(8.2f * density);
+    }
+
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         super.onDraw(canvas);
@@ -179,8 +201,20 @@ public class AlaArcVuMeterView extends View {
         arcTrackPaint.setStrokeWidth(4.8f * density);
         canvas.drawArc(arcRect, startDeg, sweepDeg, false, arcTrackPaint);
 
+        // Backlit scale: dim unlit arc, lit portion up to the real level
+        // with a phosphor glow underlay (studio meter illumination).
         arcPaint.setStrokeWidth(Math.max(1.5f, 2.4f * density));
+        arcPaint.setAlpha(70);
         canvas.drawArc(arcRect, startDeg, sweepDeg, false, arcPaint);
+        arcPaint.setAlpha(255);
+        if (signalActive && smoothNorm > 0.01f) {
+            needleGlowPaint.setStrokeWidth(6.5f * density);
+            int gCol = smoothNorm > 0.78f ? 0xFFE0524C
+                    : (smoothNorm > 0.50f ? 0xFFE9C455 : 0xFF38BDF8);
+            needleGlowPaint.setColor((gCol & 0x00FFFFFF) | 0x40000000);
+            canvas.drawArc(arcRect, startDeg, sweepDeg * smoothNorm, false, needleGlowPaint);
+            canvas.drawArc(arcRect, startDeg, sweepDeg * smoothNorm, false, arcPaint);
+        }
 
         // Subtle curved top glass reflection arc
         float sr = arcR + 6f * density;
@@ -195,7 +229,10 @@ public class AlaArcVuMeterView extends View {
             double rad = Math.toRadians(deg);
             boolean major = (i % 4 == 0);
             int col = t > 0.78f ? 0xFFE0524C : (t > 0.50f ? 0xFFE9C455 : 0xFF56C9E0);
-            tickPaint.setColor(major ? col : (col & 0x00FFFFFF) | 0x88000000);
+            boolean passed = signalActive && t <= smoothNorm;
+            tickPaint.setColor(passed ? col
+                    : (major ? ((col & 0x00FFFFFF) | 0x66000000)
+                             : ((col & 0x00FFFFFF) | 0x38000000)));
             tickPaint.setStrokeWidth((major ? 1.5f : 0.9f) * density);
             float rIn = arcR - (major ? 5.5f : 3.0f) * density;
             float rOut = arcR + (major ? 3.5f : 1.0f) * density;
@@ -209,7 +246,10 @@ public class AlaArcVuMeterView extends View {
             if (major) {
                 int idx = i / 4;
                 if (idx < LABELS.length) {
-                    labelPaint.setColor(idx >= 5 ? 0xFFFCA5A5 : 0xFFCBD5E1);
+                    boolean labelLit = signalActive && t <= smoothNorm;
+                    labelPaint.setColor(labelLit
+                            ? (idx >= 5 ? 0xFFFFB4B4 : 0xFFF1F5F9)
+                            : (idx >= 5 ? 0x88FCA5A5 : 0x88CBD5E1));
                     float lr = arcR + 11.5f * density;
                     canvas.drawText(
                             LABELS[idx],
@@ -237,7 +277,31 @@ public class AlaArcVuMeterView extends View {
         needlePaint.setColor(nCol);
         canvas.drawLine(bx, by, tipX, tipY, needlePaint);
 
+        // Peak-hold marker lamp on the scale at the held peak position
+        if (peakHoldDb > -72f) {
+            float pkNorm = Math.max(0f, Math.min(1f, (peakHoldDb - MIN_DB) / (MAX_DB - MIN_DB)));
+            double pkRad = Math.toRadians(startDeg + pkNorm * sweepDeg);
+            float pkX = cx + (float) Math.cos(pkRad) * arcR;
+            float pkY = pivotY + (float) Math.sin(pkRad) * arcR;
+            int pkCol = peakHoldDb > -3f ? 0xFFFF3B30
+                    : (peakHoldDb > -12f ? 0xFFE9C455 : 0xFF38BDF8);
+            needleGlowPaint.setStyle(Paint.Style.FILL);
+            needleGlowPaint.setColor((pkCol & 0x00FFFFFF) | 0x55000000);
+            canvas.drawCircle(pkX, pkY, 4.4f * density, needleGlowPaint);
+            needleGlowPaint.setColor(0xFFFFFFFF);
+            canvas.drawCircle(pkX, pkY, 1.6f * density, needleGlowPaint);
+            needleGlowPaint.setStyle(Paint.Style.STROKE);
+        }
+
+        // Studio pilot lamps: SIG (signal present) and CLIP (peak > -3 dB),
+        // driven only by the measured level; dark when not true.
+        drawPilotLamp(canvas, 10f * density, h - 6f * density,
+                0xFF4ADE80, signalActive, "SIG");
+        drawPilotLamp(canvas, w - 10f * density, h - 6f * density,
+                0xFFFF3B30, peakHoldDb > -3f, "CLIP");
+
         // Bottom caption
+        captionPaint.setColor(signalActive ? 0xFFCBD5E1 : 0xFF64748B);
         canvas.drawText(caption, cx, h - 2.5f * density, captionPaint);
     }
 }
