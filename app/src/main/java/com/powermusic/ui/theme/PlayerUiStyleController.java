@@ -2528,7 +2528,7 @@ public class PlayerUiStyleController {
                 // 600 ms post-drag guard: the single release re-sync owns
                 // the knob right after a drag; telemetry (and the
                 // lastSyncedSysVolPct write) must not override it.
-                int volPct = Math.max(0, Math.min(100, Math.round(fxEngine.getLatestOutputVolumeScale() * 100f)));
+                int volPct = readSystemVolumePercent(); // authoritative; cached scale can lag
                 if (Math.abs(volPct - lastSyncedSysVolPct) >= 3) {
                     lastSyncedSysVolPct = volPct;
                     magentaKnobPrevPercent = volPct;
@@ -2546,7 +2546,7 @@ public class PlayerUiStyleController {
             if (magmaPeakBarL != null) magmaPeakBarL.setAlpha(normL);
             if (magmaPeakBarR != null) magmaPeakBarR.setAlpha(normR);
             if (fxEngine != null && magmaKnobOut != null) {
-                int volPct = Math.max(0, Math.min(100, Math.round(fxEngine.getLatestOutputVolumeScale() * 100f)));
+                int volPct = readSystemVolumePercent(); // authoritative; cached scale can lag
                 if (Math.abs(volPct - lastSyncedSysVolPct) >= 3) {
                     lastSyncedSysVolPct = volPct;
                     magmaKnobOut.setPercent(volPct);
@@ -3213,12 +3213,46 @@ public class PlayerUiStyleController {
         boolean tubeOn = fxEngine.isTubeEnabled();
         styleMagentaPad(magentaToggleTubeLeft, tubeOn);
         styleMagentaPad(magentaToggleTubeRight, !tubeOn);
+
+        // Studio pilot lamps on the knob capsule, real state only.
+        if (magentaBigKnob != null) {
+            magentaBigKnob.setPanelLights(
+                    isPlayingState,
+                    eqOn,
+                    tubeOn,
+                    fxEngine.isBassMonoMakerEnabled(),
+                    magentaMuted || readSystemVolumePercent() == 0);
+        }
     }
 
+    /**
+     * Square studio pads: transparent smoked glass. ON = strong realistic
+     * red lamp glow (bright core fading to the edges, red rim, text halo);
+     * OFF = extinguished (near-clear, dim rim/text, no glow).
+     */
     private void styleMagentaPad(@Nullable TextView tv, boolean active) {
         if (tv == null) return;
-        tv.setBackgroundResource(active ? R.drawable.bg_magenta_pad_on : R.drawable.bg_magenta_pad_off);
-        tv.setTextColor(active ? 0xFFFFFFFF : 0xFFD9C5D9);
+        float d = activity.getResources().getDisplayMetrics().density;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setCornerRadius(10f * d);
+        if (active) {
+            bg.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            bg.setGradientRadius(90f * d);
+            bg.setGradientCenter(0.5f, 0.42f);
+            bg.setColors(new int[]{0xE6FF2A1A, 0xB3D90404, 0x402A0202});
+            bg.setStroke(Math.max(1, Math.round(1.6f * d)), 0xFFFF453A);
+            tv.setTextColor(0xFFFFFFFF);
+            tv.setShadowLayer(9f * d, 0f, 0f, 0xFFFF1E00);
+            tv.setElevation(6f * d);
+        } else {
+            bg.setColor(0x141A1218);
+            bg.setStroke(Math.max(1, Math.round(1f * d)), 0x4D8A7A8A);
+            tv.setTextColor(0x8CD9C5D9);
+            tv.setShadowLayer(0f, 0f, 0f, 0);
+            tv.setElevation(0f);
+        }
+        tv.setBackground(bg);
     }
 
     private void syncMagmaRackFromEngine() {
@@ -3322,6 +3356,7 @@ public class PlayerUiStyleController {
             // changes; a drag emits many percents per system step.
             if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == target) return;
             am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+            if (fxEngine != null) fxEngine.refreshOutputVolumeScaleNow();
         } catch (Throwable ignored) {}
     }
 

@@ -428,6 +428,10 @@ public class AudioFxEngine {
     };
 
     private void dispatchUnified60fpsFrame(long now) {
+        // Keep the cached system-volume scale live: it was only read at
+        // init/route-change, so telemetry snapped BIG KNOB back to the
+        // stale init value (e.g. 100 -> 67) after every drag.
+        refreshVolumeScaleIfDue(now);
         SpectrumFrameListener rich = spectrumFrameListener;
         VisualizerListener legacy = visualizerListener;
         UnifiedRenderListener renderCb = unifiedRenderListener;
@@ -1060,7 +1064,7 @@ public class AudioFxEngine {
     }
 
     private void refreshVolumeScaleIfDue(long nowMs) {
-        if (nowMs - lastHardwarePollMs < 900L) return;
+        if (nowMs - lastHardwarePollMs < 250L) return;
         lastHardwarePollMs = nowMs;
         AudioManager am = getVolumeManager();
         if (am != null) {
@@ -1573,7 +1577,19 @@ public class AudioFxEngine {
     public synchronized int getActiveQuickMode() { return activeQuickMode; }
     public synchronized boolean isSpeakerOutputActive() { return DEVICE_SPEAKER.equals(activeOutputDeviceKey); }
     public String getLiveHardwareOutputKey() { return liveHardwareOutputKey; }
-    public float getLatestOutputVolumeScale() { return latestOutputVolumeScale; }
+    /** Re-read the real system volume now (after an in-app volume change). */
+    public void refreshOutputVolumeScaleNow() {
+        AudioManager am = getVolumeManager();
+        if (am != null) {
+            lastHardwarePollMs = SystemClock.uptimeMillis();
+            readVolumeScale(am);
+        }
+    }
+
+    public float getLatestOutputVolumeScale() {
+        refreshVolumeScaleIfDue(SystemClock.uptimeMillis());
+        return latestOutputVolumeScale;
+    }
 
     public float getLatestLeftAvgDb() { return latestLeftAvgDb; }
     public float getLatestRightAvgDb() { return latestRightAvgDb; }

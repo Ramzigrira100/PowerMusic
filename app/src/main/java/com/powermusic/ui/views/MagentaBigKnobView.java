@@ -58,6 +58,8 @@ public class MagentaBigKnobView extends View {
     private float lastInvalidatedFloat = 65f;
     private float bassEnergy = 0f;
     private boolean playing = false;
+    // Studio pilot lamps (real state): PWR, EQ, TUBE, MONO, MUTE
+    private final boolean[] panelLights = new boolean[5];
     private float lastTouchY = 0f;
     private int activePointerId = -1;
     private boolean moved = false;
@@ -172,7 +174,18 @@ public class MagentaBigKnobView extends View {
     public void setPlaying(boolean playing) {
         if (this.playing == playing) return;
         this.playing = playing;
+        panelLights[0] = playing;
         if (!playing) this.bassEnergy = 0f;
+        invalidate();
+    }
+
+    public void setPanelLights(boolean pwr, boolean eq, boolean tube,
+                               boolean mono, boolean mute) {
+        if (panelLights[0] == pwr && panelLights[1] == eq
+                && panelLights[2] == tube && panelLights[3] == mono
+                && panelLights[4] == mute) return;
+        panelLights[0] = pwr; panelLights[1] = eq; panelLights[2] = tube;
+        panelLights[3] = mono; panelLights[4] = mute;
         invalidate();
     }
 
@@ -324,6 +337,44 @@ public class MagentaBigKnobView extends View {
         drawSevenSegmentDigit(canvas, sx, segAreaTop, digitW, segH, d0, percent >= 100);
         drawSevenSegmentDigit(canvas, sx + digitW + gap, segAreaTop, digitW, segH, d1, percent >= 10);
         drawSevenSegmentDigit(canvas, sx + (digitW + gap) * 2f, segAreaTop, digitW, segH, d2, true);
+
+        // Studio pilot lamps: lit only when the real function is on,
+        // extinguished (dark glass) when off.
+        {
+            String[] lampLabels = {"PWR", "EQ", "TUBE", "MONO", "MUTE"};
+            int[] lampColors = {0xFF00E676, 0xFFFFB300, 0xFFFF9100, 0xFF40C4FF, 0xFFFF1744};
+            float lampY = segAreaTop + segH + 26f * density;
+            float lampR = 4.2f * density;
+            float span = capsuleRect.width() * 0.78f;
+            float x0 = capsuleRect.centerX() - span * 0.5f;
+            labelPaint.setTextSize(6.2f * density);
+            for (int i = 0; i < 5; i++) {
+                float lx = x0 + span * i / 4f;
+                boolean on = panelLights[i];
+                if (on) {
+                    ringGlowPaint.setColor(withAlpha(lampColors[i], 110));
+                    ringGlowPaint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(lx, lampY, lampR * 2.1f, ringGlowPaint);
+                    ringGlowPaint.setStyle(Paint.Style.STROKE);
+                }
+                ringActivePaint.setStyle(Paint.Style.FILL);
+                ringActivePaint.setColor(on ? lampColors[i] : 0xFF241C26);
+                canvas.drawCircle(lx, lampY, lampR, ringActivePaint);
+                ringActivePaint.setStyle(Paint.Style.STROKE);
+                bezelPaint.setColor(on ? withAlpha(lampColors[i], 200) : 0x558A7A8A);
+                bezelPaint.setStrokeWidth(1f * density);
+                canvas.drawCircle(lx, lampY, lampR, bezelPaint);
+                // glass highlight
+                ringActivePaint.setStyle(Paint.Style.FILL);
+                ringActivePaint.setColor(on ? 0xCCFFFFFF : 0x33FFFFFF);
+                canvas.drawCircle(lx - lampR * 0.35f, lampY - lampR * 0.35f,
+                        lampR * 0.28f, ringActivePaint);
+                ringActivePaint.setStyle(Paint.Style.STROKE);
+                labelPaint.setColor(on ? lampColors[i] : 0xFF7A6A7A);
+                canvas.drawText(lampLabels[i], lx, lampY + lampR + 9f * density, labelPaint);
+            }
+            labelPaint.setColor(0xFFFF66F4);
+        }
 
         // Lower giant circular brushed-metal dial with magenta halo
         float cx = capsuleRect.centerX();
