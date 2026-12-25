@@ -211,8 +211,8 @@ public class StudioRingKnobView extends View {
             tickPaint.setColor(tickColor);
             tickPaint.setStrokeWidth(Math.max(1f, (style == STYLE_PULSAR_SILVER ? 1.1f : 1.3f) * density));
             for (int i = 0; i < ticks; i++) {
-                float t = (float) i / (ticks - 1);
-                double rad = Math.toRadians(startDeg + t * sweepTotal);
+                float tt = (float) i / (ticks - 1);
+                double rad = Math.toRadians(startDeg + tt * sweepTotal);
                 float rIn = outerR * 0.80f;
                 float rOut = outerR * (i % 3 == 0 ? 0.98f : 0.92f);
                 canvas.drawLine(
@@ -228,51 +228,51 @@ public class StudioRingKnobView extends View {
                 canvas.drawArc(arcRect, startDeg, activeSweep, false, arcValPaint);
             }
         } else if (style == STYLE_ALA_GLOW) {
-            // Studio LED ring: 21 discrete segments, lit up to the real value,
-            // colour travelling accentStart -> accentEnd and into red at the
-            // top of the travel; dimmed while the function itself is off.
-            arcRect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR);
-            float trackW = 3.4f * density;
-            arcBgPaint.setStrokeWidth(trackW + 2.2f * density);
-            arcBgPaint.setColor(0x33000000);
-            canvas.drawArc(arcRect, startDeg, sweepTotal, false, arcBgPaint);
-            int segs = 21;
-            float segSweep = sweepTotal / segs;
-            for (int i = 0; i < segs; i++) {
-                float t = (i + 0.5f) / segs;
-                float a0 = startDeg + i * segSweep + 1.6f;
-                float a1 = segSweep - 3.2f;
-                int col = lerpColor(accentStart, accentEnd, t);
-                if (t > 0.84f) col = lerpColor(col, 0xFFFF3B30, (t - 0.84f) / 0.16f);
-                boolean lit = t <= value + 0.5f / segs && value > 0.005f;
+            // Reference style: dark realistic knob ringed by small LED dots
+            // (like studio lanterns), lit dot-by-dot up to the real value,
+            // colour travelling accentStart -> accentEnd into red at the top
+            // of the travel; dimmed while the function itself is off.
+            int dots = 27;
+            float dotR = Math.max(1.2f, 1.45f * density);
+            pointerPaint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < dots; i++) {
+                float tt = (float) i / (dots - 1);
+                double rad = Math.toRadians(startDeg + tt * sweepTotal);
+                float dx = cx + (float) Math.cos(rad) * arcR;
+                float dy = cy + (float) Math.sin(rad) * arcR;
+                int col = lerpColor(accentStart, accentEnd, tt);
+                if (tt > 0.84f) col = lerpColor(col, 0xFFFF3B30, (tt - 0.84f) / 0.16f);
+                boolean lit = tt <= value + 0.5f / dots && value > 0.005f;
                 if (lit) {
-                    int glowA = lampActive ? (dragging ? 0x66 : 0x44) : 0x18;
-                    arcValPaint.setShader(null);
-                    arcValPaint.setStrokeWidth(trackW + 3.4f * density);
-                    arcValPaint.setColor((col & 0x00FFFFFF) | (glowA << 24));
-                    canvas.drawArc(arcRect, a0, a1, false, arcValPaint);
-                    arcValPaint.setStrokeWidth(trackW + (dragging ? 0.8f * density : 0f));
-                    arcValPaint.setColor(lampActive ? col
+                    // Lantern halo around each lit dot
+                    int glowA = lampActive ? (dragging ? 0x59 : 0x3D) : 0x14;
+                    pointerPaint.setColor((col & 0x00FFFFFF) | (glowA << 24));
+                    canvas.drawCircle(dx, dy, dotR * 2.5f, pointerPaint);
+                    pointerPaint.setColor(lampActive ? col
                             : ((col & 0x00FFFFFF) | 0x59000000));
-                    canvas.drawArc(arcRect, a0, a1, false, arcValPaint);
+                    canvas.drawCircle(dx, dy, dotR, pointerPaint);
+                    // Hot white core, like a driven LED lens
+                    if (lampActive) {
+                        pointerPaint.setColor(0xD9FFFFFF);
+                        canvas.drawCircle(dx - dotR * 0.25f, dy - dotR * 0.25f,
+                                dotR * 0.42f, pointerPaint);
+                    }
                 } else {
-                    arcValPaint.setShader(null);
-                    arcValPaint.setStrokeWidth(trackW);
-                    arcValPaint.setColor((col & 0x00FFFFFF) | 0x1F000000);
-                    canvas.drawArc(arcRect, a0, a1, false, arcValPaint);
+                    // Unlit dot keeps its coloured lens, faintly visible
+                    pointerPaint.setColor((col & 0x00FFFFFF) | 0x24000000);
+                    canvas.drawCircle(dx, dy, dotR * 0.82f, pointerPaint);
                 }
             }
-            // Bright endpoint LED at the exact value angle
-            if (value > 0.005f) {
+            // Endpoint dot burns brightest at the exact value angle
+            if (value > 0.005f && lampActive) {
                 float ex = cx + (float) Math.cos(pointerRad) * arcR;
                 float ey = cy + (float) Math.sin(pointerRad) * arcR;
                 int eCol = lerpColor(accentStart, accentEnd, value);
                 if (value > 0.84f) eCol = lerpColor(eCol, 0xFFFF3B30, (value - 0.84f) / 0.16f);
-                pointerPaint.setStyle(Paint.Style.FILL);
-                pointerPaint.setColor((eCol & 0x00FFFFFF) | (lampActive ? 0x55000000 : 0x1A000000));
-                canvas.drawCircle(ex, ey, 4.6f * density, pointerPaint);
-                pointerPaint.setColor(lampActive ? 0xFFFFFFFF : 0xFF8A939E);
-                canvas.drawCircle(ex, ey, 1.7f * density, pointerPaint);
+                pointerPaint.setColor((eCol & 0x00FFFFFF) | 0x66000000);
+                canvas.drawCircle(ex, ey, dotR * 3.1f, pointerPaint);
+                pointerPaint.setColor(0xFFFFFFFF);
+                canvas.drawCircle(ex, ey, dotR * 0.72f, pointerPaint);
             }
         } else {
             // Track arc for RING_THIN
