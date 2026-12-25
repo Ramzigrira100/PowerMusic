@@ -103,9 +103,9 @@ public class YoutubeRepository {
             if (!isYoutubeHost(uri.getHost())) return null;
             String list = uri.getQueryParameter("list");
             if (list != null) {
-                String trimmed = list.trim();
-                if (PLAYLIST_ID_PATTERN.matcher(trimmed).matches()) {
-                    return trimmed;
+                String trimmedList = list.trim();
+                if (PLAYLIST_ID_PATTERN.matcher(trimmedList).matches()) {
+                    return trimmedList;
                 }
             }
         } catch (Throwable ignored) {}
