@@ -307,6 +307,8 @@ public class MainActivity extends AppCompatActivity {
     private Track pendingLrcTargetTrack;
 
     private TextView badgePeakClip;
+    private TextView compressionMetric;
+    private int lastCompressionMetricKey = Integer.MIN_VALUE;
     private TextView badgeOutputDevice;
     private int badgeRefreshTick;
     private NeonEdgeGlowView neonEdgeGlowView;
@@ -401,6 +403,7 @@ public class MainActivity extends AppCompatActivity {
         @Override
         public void run() {
             updatePlaybackProgress();
+            updateCompressionMetric(delayedLimiterGrDb);
             updateActiveLyricsHighlight();
             updatePeakIndicatorAndStats();
             boolean playing = mediaController != null && mediaController.isPlaying();
@@ -786,6 +789,7 @@ public class MainActivity extends AppCompatActivity {
         updateAbLoopUi();
 
         badgePeakClip = findViewById(R.id.badge_peak_clip);
+        compressionMetric = findViewById(R.id.compression_metric);
         badgeOutputDevice = findViewById(R.id.badge_output_device);
         neonEdgeGlowView = findViewById(R.id.neon_edge_glow_view);
         stickyMiniBar = findViewById(R.id.sticky_scroll_mini_player);
@@ -4885,6 +4889,8 @@ public class MainActivity extends AppCompatActivity {
             syncReactivePlaybackFlags();
             reactiveButtonAnimator.start();
         }
+        lastCompressionMetricKey = Integer.MIN_VALUE;
+        updateCompressionMetric(delayedLimiterGrDb);
         mainHandler.removeCallbacks(progressRunnable);
         mainHandler.post(progressRunnable);
     }
@@ -4998,6 +5004,7 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         delayedLimiterGrDb = gr;
+        updateCompressionMetric(gr);
         if (uiStyleController != null) {
             uiStyleController.updateLimiterTelemetry(
                     gr,
@@ -5006,6 +5013,37 @@ public class MainActivity extends AppCompatActivity {
                     eff,
                     held);
         }
+    }
+
+    /** Small compression metric above the VU meter, shared by every interface. */
+    private void updateCompressionMetric(float limiterGrDb) {
+        if (compressionMetric == null || fxEngine == null) return;
+        if (compressionMetric.getVisibility() != View.VISIBLE) {
+            compressionMetric.setVisibility(View.VISIBLE);
+        }
+        boolean bypass = fxEngine.isMasterBypass();
+        boolean compOff = fxEngine.getCompressorRatio() <= 1.02f;
+        boolean valid = !bypass && !compOff && fxEngine.isLiveDynamicsValid();
+        float comp = fxEngine.getLiveCompGrNowDb();
+        float avg = fxEngine.getLiveCompGrAvgDb();
+        float peak = fxEngine.getLiveCompGrPeakDb();
+        float ratio = fxEngine.getLiveCompRatioEst();
+        int state = bypass ? 1 : (compOff ? 2 : (valid ? 3 : 0));
+        int key = state * 100000000 + Math.round(comp * 10f) * 100000
+                + Math.round(avg * 10f) * 1000 + Math.round(peak * 10f) * 10
+                + (Float.isFinite(ratio) ? Math.round(ratio * 10f) : 0)
+                + Math.round(Math.max(0f, limiterGrDb) * 10f) * 10000000;
+        if (key == lastCompressionMetricKey) return;
+        lastCompressionMetricKey = key;
+        compressionMetric.setText(bypass ? "COMP BYPASS"
+                : compOff ? "COMP OFF"
+                : valid ? String.format(Locale.US, "COMP -%.1f dB  AVG -%.1f  PK -%.1f  %s  LIM -%.1f",
+                        comp, avg, peak,
+                        Float.isFinite(ratio)
+                                ? String.format(Locale.US, "%.1f:1 EST", ratio) : "--:1",
+                        Math.max(0f, limiterGrDb))
+                        + (comp < 0.05f && limiterGrDb > 1.0f ? "  LIM-ONLY" : "")
+                : "COMP GR -- dB");
     }
 
     /**

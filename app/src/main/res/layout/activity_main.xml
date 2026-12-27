@@ -1236,6 +1236,24 @@
 <include layout="@layout/layout_sticky_mini_player" />
 
 
+<TextView
+    android:id="@+id/compression_metric"
+    android:layout_width="wrap_content"
+    android:layout_height="24dp"
+    android:layout_gravity="bottom|center_horizontal"
+    android:layout_marginHorizontal="12dp"
+    android:layout_marginBottom="78dp"
+    android:background="@drawable/bg_pill_badge"
+    android:elevation="18dp"
+    android:gravity="center"
+    android:maxLines="1"
+    android:paddingHorizontal="12dp"
+    android:singleLine="true"
+    android:text="COMP GR -- dB"
+    android:textColor="#FFE2E8F0"
+    android:textSize="10sp"
+    android:textStyle="bold" />
+
 <LinearLayout
     android:id="@+id/bottom_hardware_dock"
     android:layout_width="match_parent"

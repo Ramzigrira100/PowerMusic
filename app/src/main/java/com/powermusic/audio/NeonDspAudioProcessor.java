@@ -143,6 +143,16 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         }
     }
     private static final float SAFETY_CEILING_LINEAR = 0.89125094f;   // 10^(-1/20)
+    // One shared cap for the pre-compensation trim AND the input-referred
+    // threshold shift: the detector sits after the trim, so the two must
+    // match exactly or the compressor threshold drifts by the difference.
+    // 34dB (not 24) keeps the full headroom trim at extreme EQ/bass
+    // settings; lowering the trim instead would push up to 10dB more peak
+    // into the makeup/limiter stages.
+    private static final float PRE_COMP_MAX_DB = 34.0f;
+    // Makeup cap lowered 14 -> 10dB: makeup is applied BEFORE the limiter,
+    // so every excess dB here becomes limiter GR 1:1 on hot material.
+    private static final float MAKEUP_MAX_DB = 10.0f;
     private static final float SAFETY_CEILING_BT_LINEAR = 0.84139514f; // 10^(-1.5/20)
 
     // Biquad indices:
@@ -436,6 +446,10 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
     private float compEnv = 0f;
     private float targetCompGain = 1.0f;
     private float smoothCompGain = 1.0f;
+    // Hard-knee model state g[n]: smoothed applied gain reduction (dB, >=0).
+    private float compGrSmoothDb = 0f;
+    private float compGrAttackAlpha = 0.99f;  // exp(-1/(tauA*fs)), tauA=2.5ms
+    private float compGrReleaseAlpha = 0.999f; // exp(-1/(tauR*fs)), tauR=90ms
     private int compDecimCounter = 0;
     private float gateEnv = 0f;
     private float gateGain = 1.0f;
@@ -712,6 +726,15 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
     private volatile boolean peakWarningLatched = false;
     private volatile boolean limiterEngagedLatched = false;
     private volatile float liveCompReductionDb = 0.0f;
+    // Applied compression telemetry (positive dB). Now = smoothed gain actually
+    // multiplying samples; Avg = ~1 s EMA of per-buffer mean; Peak = peak-hold.
+    private volatile float liveCompGrNowDb = 0.0f;
+    private volatile float liveCompGrAvgDb = 0.0f;
+    private volatile float liveCompGrPeakDb = 0.0f;
+    private volatile float liveCompRatioEst = Float.NaN;
+    private volatile float liveSaturationGrDb = Float.NaN;
+    private volatile boolean liveDynamicsValid = false;
+    private volatile long liveDynamicsUpdatedAtMs = 0L;
     private volatile float liveAutoGainDb = 0.0f;
     private volatile float liveTubeGlow = 0.0f;
     private volatile float liveMbLowGrDb = 0.0f;
@@ -1131,6 +1154,15 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
     public float getLiveCompReductionDb() {
         return liveCompReductionDb;
     }
+    public float getLiveCompGrNowDb() { return liveCompGrNowDb; }
+    public float getLiveCompGrAvgDb() { return liveCompGrAvgDb; }
+    public float getLiveCompGrPeakDb() { return liveCompGrPeakDb; }
+    /** Effective ratio derived from detector overshoot vs target GR; NaN when unmeasurable. */
+    public float getLiveCompRatioEst() { return liveCompRatioEst; }
+    /** Tube saturation peak/RMS compression measured across the stage; NaN when off/too quiet. */
+    public float getLiveSaturationGrDb() { return liveSaturationGrDb; }
+    public boolean isLiveDynamicsValid() { return liveDynamicsValid && System.currentTimeMillis() - liveDynamicsUpdatedAtMs < 1500L; }
+    public long getLiveDynamicsUpdatedAtMs() { return liveDynamicsUpdatedAtMs; }
 
     /** Measured RMS of the decoded PCM entering the DSP chain, dBFS. */
     public float getLiveInputRmsDbfs() {
@@ -1628,6 +1660,8 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         compAttackCoeff = 1.0f - (float) Math.exp(-1.0 / (0.005 * sr));
         compReleaseCoeff = 1.0f - (float) Math.exp(-1.0 / (0.085 * sr));
         compGainAttackCoeff = 1.0f - (float) Math.exp(-1.0 / (0.0025 * sr));
+        compGrAttackAlpha = (float) Math.exp(-1.0 / (0.0025 * sr));
+        compGrReleaseAlpha = (float) Math.exp(-1.0 / (0.090 * sr));
         compGainReleaseCoeff = 1.0f - (float) Math.exp(-1.0 / (0.090 * sr));
         gateAttackCoeff = 1.0f - (float) Math.exp(-1.0 / (0.003 * sr));
         gateReleaseCoeff = 1.0f - (float) Math.exp(-1.0 / (0.095 * sr));
@@ -1758,6 +1792,8 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         peakWarningLatched = false;
         limiterEngagedLatched = false;
         liveCompReductionDb = 0f;
+        liveCompGrNowDb = 0f; liveCompGrAvgDb = 0f; liveCompGrPeakDb = 0f;
+        liveCompRatioEst = Float.NaN; liveSaturationGrDb = Float.NaN; liveDynamicsValid = false;
         liveLimitingDb = 0f;
         liveBroadbandGrDb = 0f;
         liveSubProtectionGrDb = 0f;
@@ -1784,6 +1820,8 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         peakWarningLatched = false;
         limiterEngagedLatched = false;
         liveCompReductionDb = 0f;
+        liveCompGrNowDb = 0f; liveCompGrAvgDb = 0f; liveCompGrPeakDb = 0f;
+        liveCompRatioEst = Float.NaN; liveSaturationGrDb = Float.NaN; liveDynamicsValid = false;
         liveLimitingDb = 0f;
         liveBroadbandGrDb = 0f;
         liveSubProtectionGrDb = 0f;
@@ -1915,7 +1953,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         }
         compEnv = 0f;
         targetCompGain = 1.0f;
-        smoothCompGain = 1.0f;
+        smoothCompGain = 1.0f; compGrSmoothDb = 0f;
         compDecimCounter = 0;
         gateEnv = 0f;
         gateGain = 1.0f;
@@ -2835,11 +2873,21 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         float dynamicsAllowanceDb = Math.min(3.0f,
                 Math.max(0f, (s.activeCompRatio - 1.0f) * 0.6f)
                         + (s.activeCompThreshDb < -18f ? 1.0f : 0f));
-        s.activePreCompDb = Math.max(0f, Math.min(34f, predictedPeakDb - dynamicsAllowanceDb));
+        s.activePreCompDb = Math.max(0f, Math.min(PRE_COMP_MAX_DB, predictedPeakDb - dynamicsAllowanceDb));
         // Restore most of the pre-compensation after dynamics; the look-ahead
         // limiter is the peak safety. Restoring only 32% (cap 5.5 dB) made
         // maximum-power settings quieter than bypass (net -11..-28 dB).
-        s.activeMakeupDb = Math.min(14.0f, s.activePreCompDb * 0.75f);
+        // Input-referred compressor threshold: the detector sits AFTER the
+        // pre-compensation trim, so without this the trim (often 10-25dB at
+        // high bass/EQ settings) pushed the detector under a fixed threshold
+        // and the compressor never engaged while makeup + limiter did all the
+        // work (COMP 100% yet GR 0.0, LIM -12dB on device). Lowering the
+        // threshold by the trim restores the user's intended threshold
+        // relative to the input. The shift uses the SAME cap as the trim
+        // (PRE_COMP_MAX_DB): activePreCompDb is already clamped to it, so
+        // threshold shift == trim exactly at every setting.
+        s.activeCompThreshDb -= s.activePreCompDb;
+        s.activeMakeupDb = Math.min(MAKEUP_MAX_DB, s.activePreCompDb * 0.75f);
         s.activeMakeupGain = (float) Math.pow(10.0, s.activeMakeupDb / 20.0);
         s.preStageHeadroomGain *= (float) Math.pow(10.0, -s.activePreCompDb / 20.0);
 
@@ -3113,6 +3161,8 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             }
             out.flip();
             liveCompReductionDb = 0f;
+        liveCompGrNowDb = 0f; liveCompGrAvgDb = 0f; liveCompGrPeakDb = 0f;
+        liveCompRatioEst = Float.NaN; liveSaturationGrDb = Float.NaN; liveDynamicsValid = false;
             liveAutoGainDb = 0f;
             liveLimitingDb = 0f;
             liveBroadbandGrDb = 0f;
@@ -3169,6 +3219,9 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
         if (channels == 2) {
             double phaseStep = activeSpatial8d ? (2.0 * Math.PI * 0.16 / Math.max(8000, configuredSampleRate)) : 0.0;
             float maxReductionDb = 0f;
+            double compGrSum = 0.0; long compGrCount = 0;
+            double ratioEstSum = 0.0; long ratioEstCount = 0;
+            double satPreSq = 0.0, satPostSq = 0.0; long satCount = 0;
             float maxLimiterGrDb = 0f;
             float maxProtectionGrDb = 0f;
             float maxSubProtectionGrDb = 0f;
@@ -3494,6 +3547,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
 
                 // 2b. 2x Oversampled Analog Tube & Tape Asymmetric Triode Saturation (headroom-protected for heavy EQ/bass)
                 if (activeTubeEnabled && activeTubeDrive > 0.02f) {
+                    float satPreL = l, satPreR = r;
                     float driveAmt = activeTubeDrive * 2.4f;
                     float th = activeTubeHeadroom;
                     float invTh = 1.0f / th;
@@ -3512,6 +3566,9 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                     r = 0.5f * (saturateTriode(midInR, driveAmt) + saturateTriode(inR, driveAmt)) * invTh;
                     float lvl = 0.5f * (Math.abs(l) + Math.abs(r));
                     if (lvl > peakTubeLevel) peakTubeLevel = lvl;
+                    satPreSq += (double) satPreL * satPreL + (double) satPreR * satPreR;
+                    satPostSq += (double) l * l + (double) r * r;
+                    satCount += 2;
                 }
 
                 // 2c. Smart Karaoke Vocal Remover OR Live 4-Stem Focus (LR2 Phase-Locked 135Hz Vocal/Bass Split)
@@ -3591,36 +3648,27 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                     r *= nrExpanderGain;
                 }
 
-                // 5. Real Stereo-Linked Dynamic Range Compressor (Bass-decoupled sidechain + decimated log/exp gain computation)
+                // 5. Hard-knee compressor, exact model per sample:
+                //   L = 20*log10(max(|x|,eps)); GR = 0 if L<=T else (L-T)*(1-1/R)
+                //   g[n] = alpha*g[n-1] + (1-alpha)*GR, alpha=exp(-1/(tau*fs))
+                //   y = x * 10^(-g/20)  (makeup M applied later: 10^((M-g)/20))
+                // Detector x is the bass-decoupled main peak; T is input-referred
+                // (pre-compensation trim already folded into activeCompThreshDb).
                 if (activeCompRatio > 1.02f) {
                     float rawScPeak = activeMultiband
                             ? Math.max(mainDetectorPeak, detectorPeak * 0.36f)
                             : mainDetectorPeak;
-                    // Bound sidechain overshoot cleanly (~+8dBFS max) so extreme +15dB EQ boosts do not collapse overall level
-                    float scPeak = Math.min(2.5f, rawScPeak);
-                    float cCoeff = scPeak > compEnv ? compAttackCoeff : compReleaseCoeff;
-                    compEnv += (scPeak - compEnv) * cCoeff;
-                    if (++compDecimCounter >= dec) {
-                        compDecimCounter = 0;
-                        float nextGain = 1.0f;
-                        if (compEnv > 0.0005f) {
-                            float envDb = 20.0f * fastLog10(compEnv);
-                            if (envDb > activeCompThreshDb) {
-                                float overDb = envDb - activeCompThreshDb;
-                                float reductionDb = Math.min(12.0f, overDb * (1.0f - 1.0f / activeCompRatio));
-                                if (reductionDb > maxReductionDb) maxReductionDb = reductionDb;
-                                nextGain = fastExp2(-reductionDb * 0.1660964f);
-                            }
-                        }
-                        targetCompGain = nextGain;
-                    }
-                    // Time-based gain smoothing (attack tau 2.5ms, release tau
-                    // 90ms); the old 0.35/sample chase made decimated target
-                    // updates near-instant gain steps (zipper/pumping source).
-                    smoothCompGain += (targetCompGain - smoothCompGain)
-                            * (targetCompGain < smoothCompGain ? compGainAttackCoeff : compGainReleaseCoeff);
+                    float levelDb = 20.0f * fastLog10(Math.max(1e-6f, rawScPeak));
+                    float grDb = levelDb <= activeCompThreshDb ? 0f
+                            : (levelDb - activeCompThreshDb) * (1.0f - 1.0f / activeCompRatio);
+                    if (grDb > maxReductionDb) maxReductionDb = grDb;
+                    if (grDb > 0.05f) { ratioEstSum += activeCompRatio; ratioEstCount++; }
+                    float alpha = grDb > compGrSmoothDb ? compGrAttackAlpha : compGrReleaseAlpha;
+                    compGrSmoothDb = alpha * compGrSmoothDb + (1.0f - alpha) * grDb;
+                    smoothCompGain = fastExp2(-compGrSmoothDb * 0.1660964f);
                     l *= smoothCompGain;
                     r *= smoothCompGain;
+                    if ((f & 15) == 0) { compGrSum += compGrSmoothDb; compGrCount++; }
                 }
 
                 // 5b. Phase-Coherent 3-Band Linkwitz-Riley (LR4 @ 150Hz/2500Hz) + All-Pass Phase Compensated Multiband
@@ -4140,6 +4188,25 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             float grEmaAlpha = 1.0f - (float) Math.exp(-dtSec / 0.120f);
             liveLimiterGrSmoothDb += (maxProtectionGrDb - liveLimiterGrSmoothDb) * grEmaAlpha;
             liveCompReductionDb = maxReductionDb;
+            liveDynamicsValid = true;
+            liveDynamicsUpdatedAtMs = System.currentTimeMillis();
+            float compNowDb = activeCompRatio > 1.02f
+                    ? Math.max(0f, compGrSmoothDb) : 0f;
+            liveCompGrNowDb = compNowDb;
+            float compBufferAvgDb = compGrCount > 0 ? (float) (compGrSum / compGrCount) : compNowDb;
+            float compAvgAlpha = 1.0f - (float) Math.exp(-dtSec / 1.0f);
+            liveCompGrAvgDb += (compBufferAvgDb - liveCompGrAvgDb) * compAvgAlpha;
+            float compBufferPeakDb = Math.max(compNowDb, maxReductionDb);
+            liveCompGrPeakDb = compBufferPeakDb >= liveCompGrPeakDb
+                    ? compBufferPeakDb : Math.max(compBufferPeakDb, liveCompGrPeakDb - 3.0f * dtSec);
+            liveCompRatioEst = ratioEstCount > 0
+                    ? Math.max(1.0f, Math.min(20.0f, (float) (ratioEstSum / ratioEstCount))) : Float.NaN;
+            if (satCount > 0 && satPreSq / satCount > 1.0e-5) {
+                double satRatio = Math.sqrt(Math.max(0.0, satPostSq) / satPreSq);
+                liveSaturationGrDb = (float) Math.max(0.0, Math.min(12.0, -20.0 * Math.log10(Math.max(0.05, satRatio))));
+            } else {
+                liveSaturationGrDb = Float.NaN;
+            }
             liveAutoGainDb = activeAutoGain ? 20.0f * fastLog10(Math.max(0.1f, autoGainMultiplier)) : 0f;
             liveAutoBalanceDb = activeAutoBalance ? 20.0f * fastLog10(Math.max(0.25f, autoBalMainGain / Math.max(0.25f, autoBalLowGain))) : 0f;
             liveTubeGlow = activeTubeEnabled ? Math.min(1f, 0.25f + activeTubeDrive * 0.45f + peakTubeLevel * 0.65f) : 0f;
@@ -4166,11 +4233,33 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                     : -70.0f;
         } else {
             float maxGrDb = 0f;
+            double compGrSumNs = 0.0; long compGrCountNs = 0;
+            double ratioEstSumNs = 0.0; long ratioEstCountNs = 0;
+            float maxReductionDbNs = 0f;
             double inSqSumNs = 0.0;
             double outSqSumNs = 0.0;
             long countedNs = 0L;
             for (int f = 0; f < frames; f++) {
                 smoothPreHeadroom += (preStageHeadroomGain - smoothPreHeadroom) * paramSmoothAlpha;
+                if (activeCompRatio > 1.02f) {
+                    float framePeak = 0f;
+                    for (int c = 0; c < processedChannels; c++) {
+                        float v = Math.abs(readSample(inputBuffer, inPos + c * bytesPerSample, encoding));
+                        if (v > framePeak) framePeak = v;
+                    }
+                    float levelDb = 20.0f * fastLog10(Math.max(1e-6f, framePeak * smoothPreHeadroom));
+                    float grDb = levelDb <= activeCompThreshDb ? 0f
+                            : (levelDb - activeCompThreshDb) * (1.0f - 1.0f / activeCompRatio);
+                    if (grDb > maxReductionDbNs) maxReductionDbNs = grDb;
+                    if (grDb > 0.05f) { ratioEstSumNs += activeCompRatio; ratioEstCountNs++; }
+                    float alpha = grDb > compGrSmoothDb ? compGrAttackAlpha : compGrReleaseAlpha;
+                    compGrSmoothDb = alpha * compGrSmoothDb + (1.0f - alpha) * grDb;
+                    smoothCompGain = fastExp2(-compGrSmoothDb * 0.1660964f);
+                    if ((f & 15) == 0) { compGrSumNs += compGrSmoothDb; compGrCountNs++; }
+                } else {
+                    smoothCompGain = 1.0f; compGrSmoothDb = 0f;
+                    compGrSmoothDb = 0f;
+                }
                 for (int c = 0; c < channels; c++) {
                     if (c >= processedChannels) {
                         // Channels beyond the DSP width pass through (sanitized),
@@ -4203,7 +4292,7 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
                     float postGain = c == 0 ? postChannelLinearGainL
                             : c == 1 ? postChannelLinearGainR
                             : Math.max(postChannelLinearGainL, postChannelLinearGainR);
-                    float s = (float) s64 * preAmpGain * activeMakeupGain * makeupAdaptGain
+                    float s = (float) s64 * smoothCompGain * preAmpGain * activeMakeupGain * makeupAdaptGain
                             * manualServoGain * postGain;
                     float bwGain = brickwallGain(s, false);
                     if (bwGain < 1.0f) {
@@ -4231,6 +4320,20 @@ public class NeonDspAudioProcessor extends BaseAudioProcessor {
             // non-stereo path they are not applied and report as such.
             liveNormGainDb = 0f;
             liveAntiMaskingGrDb = 0f;
+            liveDynamicsValid = true;
+            liveDynamicsUpdatedAtMs = System.currentTimeMillis();
+            float compNowDbNs = activeCompRatio > 1.02f
+                    ? Math.max(0f, compGrSmoothDb) : 0f;
+            liveCompGrNowDb = compNowDbNs;
+            float compBufferAvgDbNs = compGrCountNs > 0 ? (float) (compGrSumNs / compGrCountNs) : compNowDbNs;
+            float compAvgAlphaNs = 1.0f - (float) Math.exp(-dtSec / 1.0f);
+            liveCompGrAvgDb += (compBufferAvgDbNs - liveCompGrAvgDb) * compAvgAlphaNs;
+            float compBufferPeakDbNs = Math.max(compNowDbNs, maxReductionDbNs);
+            liveCompGrPeakDb = compBufferPeakDbNs >= liveCompGrPeakDb
+                    ? compBufferPeakDbNs : Math.max(compBufferPeakDbNs, liveCompGrPeakDb - 3.0f * dtSec);
+            liveCompRatioEst = ratioEstCountNs > 0
+                    ? Math.max(1.0f, Math.min(20.0f, (float) (ratioEstSumNs / ratioEstCountNs))) : Float.NaN;
+            liveSaturationGrDb = Float.NaN;
         }
 
         if (needNaNReset) {

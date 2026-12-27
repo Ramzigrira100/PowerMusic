@@ -1621,6 +1621,12 @@ public class AudioFxEngine {
     /** 0 = unknown until the tap is configured with a real PCM format. */
     public int getLatestSampleRateHz() { return audioTapProcessor != null ? audioTapProcessor.getSampleRateHz() : 0; }
     public float getLiveCompReductionDb() { return dspAudioProcessor.getLiveCompReductionDb(); }
+    public float getLiveCompGrNowDb() { return dspAudioProcessor.getLiveCompGrNowDb(); }
+    public float getLiveCompGrAvgDb() { return dspAudioProcessor.getLiveCompGrAvgDb(); }
+    public float getLiveCompGrPeakDb() { return dspAudioProcessor.getLiveCompGrPeakDb(); }
+    public float getLiveCompRatioEst() { return dspAudioProcessor.getLiveCompRatioEst(); }
+    public float getLiveSaturationGrDb() { return dspAudioProcessor.getLiveSaturationGrDb(); }
+    public boolean isLiveDynamicsValid() { return dspAudioProcessor.isLiveDynamicsValid(); }
     public float getLiveLimitingDb() { return dspAudioProcessor.getLiveLimitingDb(); }
     /** Ceiling actually enforced: user knob clamped by the -1dBTP (-1.5 BT) safety cap. */
     public float getEffectiveLimiterCeilingDb() { return dspAudioProcessor.getEffectiveCeilingDb(); }

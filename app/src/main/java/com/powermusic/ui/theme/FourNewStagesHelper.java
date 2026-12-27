@@ -882,7 +882,8 @@ final class FourNewStagesHelper {
                          float rmsDbfsShort, boolean signalActive, float liveLimiterGrDb) {
         if (fx == null) return;
         boolean active = signalActive && isPlaying;
-        float totalGr = Math.max(0f, fx.getLiveCompReductionDb() + liveLimiterGrDb);
+        float compNowDb = fx.getLiveCompGrNowDb();
+        float totalGr = Math.max(0f, compNowDb + liveLimiterGrDb);
 
         if (mode == UiStyleMode.PULSAR_STUDIO) {
             if (pulsarStereo != null) pulsarStereo.updateStereo(fx.getStereoWidthPercent(), fx.getLatestPhaseCorrelation());
@@ -902,11 +903,14 @@ final class FourNewStagesHelper {
                 }
             }
             if (pulsarReadGr != null) {
-                int grKey = active ? Math.round(totalGr * 10f) : Integer.MAX_VALUE;
+                int grKey = active && fx.isLiveDynamicsValid()
+                        ? Math.round(compNowDb * 10f) * 1000 + Math.round(liveLimiterGrDb * 10f)
+                        : Integer.MAX_VALUE;
                 if (grKey != lastPulsarGrKey) {
                     lastPulsarGrKey = grKey;
-                    pulsarReadGr.setText(active
-                            ? String.format(Locale.US, "%.1f dB", grKey / 10f) : "--.- dB");
+                    pulsarReadGr.setText(grKey != Integer.MAX_VALUE
+                            ? String.format(Locale.US, "C-%.1f L-%.1f dB", compNowDb, liveLimiterGrDb)
+                            : "--.- dB");
                 }
             }
         } else if (mode == UiStyleMode.ALA101_CONSOLE) {
@@ -933,7 +937,14 @@ final class FourNewStagesHelper {
                         fx.getLiveTubeGlow(),
                         fx.getLiveMbLowGrDb(),
                         fx.getLiveMbMidGrDb(),
-                        fx.getLiveMbHighGrDb());
+                        fx.getLiveMbHighGrDb(),
+                        fx.isLiveDynamicsValid(),
+                        compNowDb,
+                        fx.getLiveCompGrAvgDb(),
+                        fx.getLiveCompGrPeakDb(),
+                        fx.getLiveCompRatioEst(),
+                        liveLimiterGrDb,
+                        fx.getLiveSaturationGrDb());
             }
         } else if (mode == UiStyleMode.DATAMIND_GRANULAR) {
             if (dmCpuBadge != null) {

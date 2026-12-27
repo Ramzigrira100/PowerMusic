@@ -33,6 +33,8 @@ public class AlaTransferHarmonicsView extends View {
     private float tubeDriveNorm = 0f;
     private float limiterCeilingDb = 0f;
     private float grDb = 0f;
+    private boolean dynamicsValid = false;
+    private float compNowDb, compAvgDb, compPeakDb, compRatioEst, limiterGrDb, saturationGrDb, mbMaxGrDb;
     private float h2 = 0f;
     private float h3 = 0f;
     private float h4 = 0f;
@@ -93,7 +95,15 @@ public class AlaTransferHarmonicsView extends View {
     }
 
     public void updateTelemetry(float tubeDrivePct, float ceilingDb, float totalGrDb,
-                                float tubeGlow, float mbLowGr, float mbMidGr, float mbHighGr) {
+                                float tubeGlow, float mbLowGr, float mbMidGr, float mbHighGr,
+                                boolean dynamicsValid, float compNowDb, float compAvgDb,
+                                float compPeakDb, float compRatioEst, float limiterGrDb,
+                                float saturationGrDb) {
+        this.dynamicsValid = dynamicsValid;
+        this.compNowDb = compNowDb; this.compAvgDb = compAvgDb; this.compPeakDb = compPeakDb;
+        this.compRatioEst = compRatioEst; this.limiterGrDb = limiterGrDb;
+        this.saturationGrDb = saturationGrDb;
+        this.mbMaxGrDb = Math.max(mbLowGr, Math.max(mbMidGr, mbHighGr));
         this.hasTelemetry = true;
         this.tubeDriveNorm = Math.max(0f, Math.min(1f, tubeDrivePct / 100f));
         this.limiterCeilingDb = Math.max(-12f, Math.min(0f, ceilingDb));
@@ -115,7 +125,7 @@ public class AlaTransferHarmonicsView extends View {
 
         float pad = 6f * density;
         float top = 14f * density;
-        float bot = h - 12f * density;
+        float bot = h - 30f * density;
         float plotH = Math.max(24f * density, bot - top);
 
         if (cachedH != (int) h || fillShader == null) {
@@ -242,8 +252,39 @@ public class AlaTransferHarmonicsView extends View {
             if (vals[i] > 0.04f) {
                 canvas.drawLine(bx0, yTop, bx0, bot, edgePaint);
             }
-            canvas.drawText(names[i], bx0 + bw * 0.5f, h - 2f * density, textPaint);
+            canvas.drawText(names[i], bx0 + bw * 0.5f, bot + 9f * density, textPaint);
         }
+        drawCompressionReadout(canvas, w, h);
+    }
+
+    private void drawCompressionReadout(Canvas canvas, float w, float h) {
+        String line1, line2;
+        if (!dynamicsValid) {
+            line1 = "COMP GR --  AVG --  PK --  RATIO --";
+            line2 = "MB --  LIM --  SAT --";
+        } else {
+            line1 = String.format(java.util.Locale.US,
+                    "COMP -%.1f  AVG -%.1f  PK -%.1f dB  %s",
+                    compNowDb, compAvgDb, compPeakDb,
+                    Float.isFinite(compRatioEst)
+                            ? String.format(java.util.Locale.US, "%.1f:1 EST", compRatioEst) : "--:1");
+            line2 = String.format(java.util.Locale.US, "MB -%.1f  LIM -%.1f  SAT %s dB",
+                    mbMaxGrDb, limiterGrDb,
+                    Float.isFinite(saturationGrDb)
+                            ? String.format(java.util.Locale.US, "-%.1f", saturationGrDb) : "--");
+        }
+        float oldSize = textPaint.getTextSize();
+        int oldColor = textPaint.getColor();
+        textPaint.setColor(0xFFE2E8F0);
+        textPaint.setTextSize(7.2f * density);
+        float maxW = w - 8f * density;
+        float tw = Math.max(textPaint.measureText(line1), textPaint.measureText(line2));
+        if (tw > maxW) textPaint.setTextSize(7.2f * density * maxW / tw);
+        canvas.drawText(line1, w * 0.5f, h - 17f * density, textPaint);
+        textPaint.setColor(0xFF94A3B8);
+        canvas.drawText(line2, w * 0.5f, h - 6f * density, textPaint);
+        textPaint.setTextSize(oldSize);
+        textPaint.setColor(oldColor);
     }
 
     private static int darken(int c, float factor) {
