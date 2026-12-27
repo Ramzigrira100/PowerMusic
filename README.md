@@ -4,19 +4,18 @@
 
 PowerMusic is an Android music player (Java/Kotlin, Media3/ExoPlayer) built around a professional DSP engine and a unified measurement system. Instead of decorative meters and inflated values, it measures the actual post-DSP, post-limiter signal once and distributes that single measurement to every theme and mode — so the same song with the same settings reads identically everywhere.
 
-- **Current version:** 6.2.25 (versionCode 87)
+- **Current version:** 6.2.30 (versionCode 92)
 - **Package:** `com.powermusic.remix`
 - **minSdk:** 24 · **targetSdk:** 36 · **compileSdk:** 36
 - **Languages:** Arabic (full RTL) and English (LTR), switchable in-app with no mixed-language lines
 
 ## Screenshots
 
-Real screenshots from the developer's phone — Disco VU theme with backlit needle meters, TP/RMS/BASS safety lamps, and the OUTPUT intensity row (digital power %, system volume, SPL [EST], acoustic intensity, pressure, session energy):
+Real screenshot from the developer's phone (ALA-101 / Disco VU), plus a true code render of the Binaural Acoustic Chamber view (representative levels, not a phone screenshot):
 
 <p align="center">
-  <img src="docs/screenshots/disco-vu-output.jpg" width="270" alt="Disco VU meters with safety lamps and OUTPUT row">
-  <img src="docs/screenshots/output-intensity.jpg" width="270" alt="OUTPUT intensity at 60% system volume">
-  <img src="docs/screenshots/compressor-panel.jpg" width="270" alt="Compressor panel with backlight">
+  <img src="docs/screenshots/ala101-disco-vu.jpg" width="270" alt="ALA-101 Disco VU interface, real phone screenshot">
+  <img src="docs/screenshots/binaural-acoustic-chamber-code-render.png" width="420" alt="Binaural Acoustic Chamber, true code render with representative levels">
 </p>
 
 ## Scientific measurement
